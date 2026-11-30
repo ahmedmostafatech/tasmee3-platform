@@ -1,1 +1,1 @@
-window.CFG={url:"https://YOUR-PROJECT-REF.supabase.co",key:"YOUR-ANON-PUBLIC-KEY"};
+window.CFG={url:"https://ilnnsuscfbgfavkifrql.supabase.co",key:"sb_publishable_gvUFJep0zwaA_SFOVONZHw_kBJ0feg6"};
