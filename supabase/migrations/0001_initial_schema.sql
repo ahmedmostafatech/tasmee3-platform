@@ -6,7 +6,6 @@ create extension if not exists "pgcrypto";
 -- Clean existing definitions if any (fresh migrations)
 drop trigger if exists on_auth_user_created on auth.users;
 drop function if exists public.handle_new_user() cascade;
-drop trigger if exists on_attempt_inserted on public.attempts cascade;
 drop function if exists public.handle_attempt_mastery() cascade;
 
 --------------------------------------------------------------------------------
@@ -36,15 +35,7 @@ as $$
   select public.auth_role() = 'super_admin';
 $$;
 
-create or replace function public.student_id()
-returns uuid
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select id from public.students where auth_user_id = auth.uid() limit 1;
-$$;
+
 
 create or replace function public.generate_class_code()
 returns text
@@ -197,6 +188,16 @@ create table if not exists public.rate_limits (
 );
 
 --------------------------------------------------------------------------------
+create or replace function public.student_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select id from public.students where auth_user_id = auth.uid() limit 1;
+$$;
+
 -- 3. Indexes
 --------------------------------------------------------------------------------
 
