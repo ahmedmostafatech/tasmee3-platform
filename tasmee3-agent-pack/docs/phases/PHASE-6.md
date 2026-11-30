@@ -1,0 +1,2 @@
+# PHASE 6 (optional) - Delight
+Ideas, each its own mini-phase with the same rules: Family World (react-three-fiber 3D house as an immersive lesson map, mobile-friendly, lazy-loaded, fallback to the 2D list on weak devices) | teacher voice recording library | parent read-only weekly report via signed expiring link | spaced-repetition tuning | more languages | class leaderboards (opt-in, first names only, off by default).

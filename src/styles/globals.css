@@ -1,0 +1,39 @@
+@import '@fontsource/baloo-bhaijaan-2/400.css';
+@import '@fontsource/baloo-bhaijaan-2/600.css';
+@import '@fontsource/baloo-bhaijaan-2/700.css';
+@import '@fontsource/cairo/400.css';
+@import '@fontsource/cairo/600.css';
+@import '@fontsource/cairo/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root, [data-theme="kid"] {
+    --bg: #FFF8EE;
+    --surface: #FFFFFF;
+    --ink: #2B2A4C;
+    --font-family: 'Baloo Bhaijaan 2', cursive, sans-serif;
+  }
+
+  [data-theme="staff"] {
+    --bg: #F6F7FB;
+    --surface: #FFFFFF;
+    --ink: #1F2340;
+    --font-family: 'Cairo', sans-serif;
+  }
+
+  [data-theme="staff-dark"] {
+    --bg: #0F1226;
+    --surface: #181B34;
+    --ink: #E8E9F5;
+    --font-family: 'Cairo', sans-serif;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-family);
+  }
+}
