@@ -1,5 +1,5 @@
 # Phase 2 report - Teacher app
-Date: 2026-11-30 | Branch/PR: phase/2-teacher-app | Commit: pending human review
+Date: 2026-11-30 | Branch/PR: phase/2-teacher-app | Commit: 3356715
 
 ## Summary (max 5 lines)
 Phase 2 delivered a complete, responsive Teacher application conforming to the specifications. Built the desktop sidebar & mobile bottom navigation shell, teacher overview with KPI stats, full class lifecycle management (create, join toggle, roster visibility, strict Arabic mode, class code regeneration), bulk student roster generation via the `teacher-roster-create` Edge Function with one-time 3-emoji picture password generation and printable A4 login cards, lesson editor with auto language detection (Arabic/English), inline word editing, quick bulk paste, live student view preview, template duplication, and class assignment flows. Configured the `word-media` Supabase Storage bucket and policies.
