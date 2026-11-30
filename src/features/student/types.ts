@@ -1,0 +1,51 @@
+export type PlayMode = 'guided' | 'exam' | 'pick_word' | 'pick_picture';
+export interface Student {
+  id: string;
+  auth_user_id: string;
+  class_id: string;
+  display_name: string;
+  avatar: string;
+}
+export interface Word {
+  id: string;
+  text: string;
+  lang: 'ar' | 'en';
+  hint: string;
+  emoji: string;
+  image_path: string | null;
+  audio_path: string | null;
+  pos: number;
+}
+export interface Assignment {
+  id: string;
+  mode: PlayMode;
+  input_style: 'tiles' | 'keyboard';
+  lesson: { title: string; words: Word[] };
+}
+export interface Attempt {
+  id: string;
+  userId: string;
+  wordId: string;
+  assignmentId: string;
+  mode: PlayMode;
+  typed: string;
+  correct: boolean;
+  mistakes: number;
+  hints: number;
+  ms: number;
+}
+export interface SavedAttempt {
+  assignment_id: string;
+  word_id: string;
+  correct: boolean;
+  mistakes: number;
+  hints: number;
+  created_at: string;
+}
+export interface StudentDashboard {
+  student: Student;
+  assignments: Assignment[];
+  attempts: SavedAttempt[];
+  dueWordIds: string[];
+  strictArabic: boolean;
+}

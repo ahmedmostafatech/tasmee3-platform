@@ -54,3 +54,34 @@ jobs:
             exit 1
           fi
           echo "Bundle check passed."
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Student browser smoke tests
+        run: pnpm test:e2e --workers=1
+
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: student-browser-evidence
+          path: |
+            playwright-report/
+            test-results/
+            docs/reports/img/phase-3-*.png
+
+  database-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start local Supabase
+        run: supabase start
+      - name: Run pgTAP security and student tests
+        run: supabase test db
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup

@@ -27,7 +27,7 @@ export const ClassDetailPage: React.FC = () => {
     try {
       const [classRes, studentsRes] = await Promise.all([
         supabase.from('classes').select('*').eq('id', id).single(),
-        supabase.from('students').select('*').eq('class_id', id).eq('archived', false).order('created_at', { ascending: false }),
+        supabase.from('students').select('id,class_id,auth_user_id,display_name,avatar,failed_attempts,locked_until,archived,created_at').eq('class_id', id).eq('archived', false).order('created_at', { ascending: false }),
       ]);
 
       if (classRes.error) throw classRes.error;

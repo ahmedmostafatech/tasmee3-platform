@@ -18,6 +18,9 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      'https://esm.sh/@supabase/supabase-js@2.49.1': '@supabase/supabase-js',
+      'https://deno.land/x/zod@v3.22.4/mod.ts': 'zod',
+      'https://deno.land/std@0.168.0/http/server.ts': path.resolve(__dirname, './supabase/functions/_tests/server.ts'),
       '@': path.resolve(__dirname, './src'),
     },
   },

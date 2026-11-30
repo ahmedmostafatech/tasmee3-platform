@@ -21,17 +21,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!error && data) {
         setProfile(data as Profile);
       } else {
-        const rawRole = currentUser.app_metadata?.role as UserRole | undefined;
-        setProfile({
-          id: currentUser.id,
-          role: rawRole || 'student',
-          display_name: currentUser.user_metadata?.display_name || currentUser.email?.split('@')[0] || 'User',
-          status: 'active',
-          created_at: currentUser.created_at,
-        });
+        setProfile(null);
       }
-    } catch (err) {
-      console.error('Error fetching profile:', err);
+    } catch {
+      setProfile(null);
     }
   };
 
@@ -53,15 +46,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
       setUser(newSession?.user ?? null);
       if (newSession?.user) {
-        await fetchProfile(newSession.user);
+        setIsLoading(true);
+        // Query outside the auth callback to avoid holding the auth client's lock.
+        setTimeout(() => { void fetchProfile(newSession.user).finally(() => setIsLoading(false)); }, 0);
       } else {
         setProfile(null);
+        setIsLoading(false);
       }
-      setIsLoading(false);
     });
 
     return () => {
@@ -71,7 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     if (!supabase) return;
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     setUser(null);
     setSession(null);
     setProfile(null);
@@ -83,7 +78,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const role = (user?.app_metadata?.role as UserRole) || profile?.role || null;
+  const rawRole: unknown = user?.app_metadata?.role;
+  const role: UserRole | null = rawRole === 'student' || rawRole === 'teacher' || rawRole === 'super_admin' ? rawRole : null;
 
   return (
     <AuthContext.Provider

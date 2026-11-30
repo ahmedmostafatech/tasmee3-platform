@@ -25,7 +25,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    return <Navigate to={location.pathname.startsWith('/student') ? '/student/login' : '/login'} state={{ from: location }} replace />;
   }
 
   // Check if account is suspended
@@ -34,7 +34,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   }
 
   // Check role authorization UX guard (RLS enforces on DB level)
-  if (allowedRoles && role && !allowedRoles.includes(role)) {
+  if (allowedRoles && (!role || !allowedRoles.includes(role))) {
     if (role === 'teacher') return <Navigate to="/teacher" replace />;
     if (role === 'super_admin') return <Navigate to="/admin" replace />;
     return <Navigate to="/student" replace />;

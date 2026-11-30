@@ -2,12 +2,16 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { getAdminClient, logAudit } from '../_shared/auth.ts';
+import { studentPassword } from '../_shared/student-password.ts';
 
 const EMOJI_PALETTE = ['🍎', '⭐', '🚗', '🐱', '🚀', '🌞', '⚽', '🍦', '🎈'];
 const AVATAR_PALETTE = ['bear', 'cat', 'fox', 'lion', 'panda', 'rabbit', 'koala', 'owl'];
 
 function randomPick<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
+  const buffer = new Uint32Array(1);
+  const limit = Math.floor(0x100000000 / arr.length) * arr.length;
+  do { crypto.getRandomValues(buffer); } while (buffer[0] >= limit);
+  return arr[buffer[0] % arr.length];
 }
 
 function generatePicturePassword(): string[] {
@@ -41,6 +45,18 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (!['teacher', 'super_admin'].includes(user.app_metadata?.role)) {
+      return new Response(JSON.stringify({ error: 'Forbidden' }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const { data: profile } = await supabase.from('profiles').select('status').eq('id', user.id).single();
+    if (profile?.status !== 'active') {
+      return new Response(JSON.stringify({ error: 'Forbidden' }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
@@ -92,7 +108,7 @@ serve(async (req) => {
 
       // Create student user in Supabase auth (dummy email)
       const email = `s-${studentUid}@students.invalid`;
-      const tempPassword = `P!${crypto.randomUUID()}`;
+      const tempPassword = await studentPassword(studentUid, Deno.env.get('STUDENT_AUTH_PEPPER') ?? '');
 
       const { data: authUser, error: createAuthError } = await supabase.auth.admin.createUser({
         email,
@@ -103,17 +119,19 @@ serve(async (req) => {
       });
 
       if (createAuthError || !authUser.user) {
-        console.error('Failed to create student auth user:', createAuthError);
-        continue;
+        throw new Error('Unable to create student');
       }
 
       // Hash secret
-      const { data: hashData } = await supabase.rpc('crypt', {
-        password: secretString,
-        salt: 'gen_salt("bf", 8)',
+      const { data: hashData, error: hashError } = await supabase.rpc('hash_student_secret', {
+        p_secret: secretString,
       });
 
-      const secretHash = hashData || secretString; // fallback if crypt rpc not callable directly
+      if (hashError || !hashData) {
+        await supabase.auth.admin.deleteUser(authUser.user.id);
+        throw new Error('Unable to secure student credentials');
+      }
+      const secretHash = hashData;
 
       // Insert student record
       const { data: studentRecord, error: studentError } = await supabase
@@ -130,8 +148,8 @@ serve(async (req) => {
         .single();
 
       if (studentError) {
-        console.error('Failed to insert student record:', studentError);
-        continue;
+        await supabase.auth.admin.deleteUser(authUser.user.id);
+        throw new Error('Unable to create student');
       }
 
       createdStudents.push({
@@ -162,9 +180,9 @@ serve(async (req) => {
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
-  } catch (err) {
+  } catch {
     return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Internal Server Error' }),
+      JSON.stringify({ error: 'Unable to create students. Please try again.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

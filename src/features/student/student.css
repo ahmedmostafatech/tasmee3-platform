@@ -1,0 +1,48 @@
+.student-app { min-height: 100dvh; background: #fff8ee; color: #2b2a4c; font-family: 'Baloo Bhaijaan 2', sans-serif; font-size: 22px; padding: clamp(12px, 3vw, 32px); }
+.student-app main, .student-header, .student-sync { max-width: 1000px; margin-inline: auto; }
+.student-app h1 { font-size: clamp(32px, 6vw, 48px); font-weight: 700; line-height: 1.4; }
+.student-app h2 { font-size: 28px; font-weight: 700; }
+.student-app button, .student-app a { touch-action: manipulation; }
+.student-app :focus-visible { outline: 4px solid #5c3bc4; outline-offset: 4px; }
+.kid-button { min-height: 64px; min-width: 64px; padding: 12px 24px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 24px; background: #ff6b57; color: #2b2a4c; font-weight: 700; border: 2px solid transparent; box-shadow: 0 5px 0 #0000001a; text-align: center; }
+.kid-button:disabled { opacity: .55; cursor: default; }
+.kid-quiet { background: #fff; border-color: #e3dce9; }
+.kid-card { display: flex; flex-direction: column; gap: 16px; background: white; border-radius: 24px; border: 2px solid #e8dfd0; padding: clamp(16px, 4vw, 28px); box-shadow: 0 6px 0 #00000012; }
+.student-header, .kid-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.student-header { margin-block-end: 24px; }
+.student-login { max-width: 660px !important; text-align: center; display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
+.student-mascot { font-size: 80px; line-height: 1.3; }
+.student-welcome { text-align: center; margin-block: 20px 32px; }
+.class-code { min-height: 72px; width: 100%; text-align: center; font: inherit; font-size: 36px; letter-spacing: .15em; border: 3px solid #82749c; border-radius: 16px; text-transform: uppercase; }
+.student-roster, .lesson-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 24px; }
+.student-avatar { align-items: center; min-height: 144px; font: inherit; }
+.student-avatar > span:first-child { font-size: 56px; }
+.picture-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.picture-key { font-size: 40px; min-height: 80px; padding-inline: 8px; }
+.password-slots { display: flex; gap: 24px; justify-content: center; font-size: 40px; }
+.gentle-message { padding: 16px; background: #ffe2e9; border-radius: 20px; }
+.lesson-card { text-align: center; align-items: center; }
+.lesson-card .kid-button { width: 100%; }
+.lesson-emoji { font-size: 56px; }
+.review-card { background: #e4f6ef; margin-block-end: 28px; }
+.student-sync { text-align: center; font-size: 18px; margin-block-start: 32px; }
+.play-prompt { text-align: center; display: flex; flex-direction: column; gap: 16px; align-items: center; }
+.play-image { max-height: 200px; max-width: 100%; object-fit: contain; border-radius: 24px; }
+.play-emoji { font-size: clamp(64px, 14vw, 112px); line-height: 1.2; }
+.play-progress { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-block-end: 24px; }
+.play-dot { width: 16px; height: 16px; border-radius: 50%; background: #d1cadc; }
+.play-dot[data-complete='true'] { background: #137961; }
+.play-dot[aria-current='step'] { outline: 3px solid #5c3bc4; outline-offset: 3px; }
+.play-answer { min-height: 80px; min-width: 0; width: 100%; max-width: 640px; padding: 12px; font: inherit; font-size: 32px; text-align: center; border: 3px solid #82749c; border-radius: 20px; background: white; color: #2b2a4c; }
+.letter-board { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; padding-block: 20px; max-width: 900px; margin-inline: auto; }
+.letter-board .kid-button { padding-inline: 12px; font-size: 28px; }
+.play-controls { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; width: 100%; max-width: 700px; margin-inline: auto; padding-block: 20px; }
+.pick-option { min-height: 100px; overflow-wrap: anywhere; }
+.pick-option img { max-height: 110px; max-width: 100%; }
+.play-result { text-align: center; align-items: center; }
+.reward-stars { font-size: clamp(48px, 12vw, 88px); }
+@keyframes kid-wiggle { 25% { transform: rotate(-2deg); } 75% { transform: rotate(2deg); } }
+.kid-wiggle { animation: kid-wiggle .25s ease-in-out; }
+@media (orientation: landscape) and (max-height: 600px) { .play-emoji { font-size: 64px; } .play-image { max-height: 100px; } .student-header { margin-block-end: 12px; } .play-prompt { gap: 10px; } }
+@media (prefers-reduced-motion: reduce) { .student-app *, .student-app *::before, .student-app *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
