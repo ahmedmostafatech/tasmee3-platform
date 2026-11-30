@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تسميع | للطلاب</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><main id="app"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>window.STORAGE_KEY='tasmee3-student'</script>
+<script src="common.js"></script>
+<script>
+let ME=null;const app=$('#app');
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession();
+  if(session){const {data}=await sb.from('students').select('id,nickname,class_id').eq('id',session.user.id).maybeSingle();if(data){ME=data;return lessons()}}
+  join();
+}
+function join(){
+  app.innerHTML=`<div class="card c"><div class="big">🎓</div><h1>أهلاً بيك!</h1><input id="code" placeholder="كود الفصل" maxlength="8" style="text-transform:uppercase;text-align:center;direction:ltr"><input id="nick" placeholder="اسمك" maxlength="30"><button class="g" id="go">يلا نبدأ</button><p id="err" class="err"></p></div>`;
+  const err=m=>$('#err').textContent=m;
+  $('#go').onclick=async()=>{
+    const code=$('#code').value.trim(),nick=$('#nick').value.trim();if(!code||!nick)return err('اكتب الكود والاسم');
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session){const r=await sb.auth.signInAnonymously();if(r.error){console.error(r.error);return err('مشكلة في الدخول، كلّم المس')}}
+    const r=await sb.rpc('join_class',{p_code:code,p_nick:nick});
+    if(r.error){console.error(r.error);return err('الكود غلط، جرّب تاني')}
+    boot();
+  };
+}
+async function lessons(){
+  const {data}=await sb.from('lessons').select('id,title,mode,words(count)').eq('active',true).order('created_at',{ascending:false});
+  const L=data||[];
+  app.innerHTML=`<h1>أهلاً ${esc(ME.nickname)} 👋</h1>`+(L.length?L.map((l,i)=>`<div class="card row"><div style="flex:1"><h3>${esc(l.title)}</h3><small>${l.words[0]?l.words[0].count:0} كلمات</small></div><button class="g" data-i="${i}">ابدأ ▶</button></div>`).join(''):'<div class="card">مفيش دروس متاحة دلوقتي. استنى المس تفعّل درس 🙂</div>')+'<button class="l" id="out">تغيير الاسم</button>';
+  app.onclick=async e=>{
+    const b=e.target.closest('[data-i]');if(b)return play(L[+b.dataset.i]);
+    if(e.target.id=='out'){await sb.auth.signOut();ME=null;join()}
+  };
+}
+async function play(L){
+  const {data:ws}=await sb.from('words').select('id,text,hint,emoji').eq('lesson_id',L.id);
+  if(!ws||!ws.length)return alert('الدرس فاضي');
+  const list=shuffle(ws);let n=0,ok=0;const bad=[];
+  const next=()=>n>=list.length?done():round(list[n]);
+  function round(w){
+    const ar=isAr(w.text),lang=ar?'ar':'en',tgt=norm(w.text,ar),chars=[...tgt],keys=new Set([...KB[lang].join('')]);
+    let typed=[],disp=[],mist=0,hints=0,tries=0,lock=false;const t0=Date.now();
+    const push=(c,d)=>{typed.push(c);disp.push(d||c)};
+    const fill=()=>{while(typed.length<chars.length&&!keys.has(chars[typed.length]))push(chars[typed.length])};
+    fill();
+    app.onclick=null;
+    app.innerHTML=`<div class="bar"><i style="width:${n/list.length*100}%"></i></div><div class="card c">${w.emoji?`<div class="big">${esc(w.emoji)}</div>`:''}${w.hint?`<h2>${esc(w.hint)}</h2>`:''}<div class="row" style="justify-content:center"><button class="t" id="say">🔊 اسمع</button><button class="v" id="slow">🐢 ببطء</button><button class="l" id="hint">💡 تلميح</button></div><div class="boxes" id="bx" dir="${ar?'rtl':'ltr'}"></div></div><div id="kb" class="kb"></div>`;
+    const draw=cls=>{$('#bx').innerHTML=chars.map((c,i)=>c===' '?'<span class="gap"></span>':`<div class="bx ${i<typed.length?'f':''} ${cls||''}">${i<typed.length?esc(disp[i]):''}</div>`).join('')};
+    const rec=correct=>{sb.from('attempts').insert({student_id:ME.id,word_id:w.id,typed:typed.join(''),correct,mistakes:mist,hints,ms:Date.now()-t0}).then(r=>{if(r.error)console.error(r.error)})};
+    const end=correct=>{lock=true;rec(correct);
+      if(correct){ok++;beep(1);draw('ok')}else{bad.push(w.text);beep(0);$('#bx').innerHTML=chars.map(c=>c===' '?'<span class="gap"></span>':`<div class="bx f show">${esc(c)}</div>`).join('')}
+      setTimeout(()=>{n++;next()},correct?1200:2400)};
+    const check=()=>{if(typed.length<chars.length)return;
+      if(typed.join('')==tgt)end(true);
+      else{mist++;tries++;if(tries>=2)end(false);else{lock=true;draw('no');beep(0);setTimeout(()=>{typed=[];disp=[];fill();lock=false;draw()},700)}}};
+    const onKey=k=>{if(lock)return;
+      if(k=='⌫'){if(L.mode=='guided')return;typed.pop();disp.pop();while(typed.length&&!keys.has(chars[typed.length-1])){typed.pop();disp.pop()}draw();return}
+      if(typed.length>=chars.length)return;
+      const nk=norm(k,ar);
+      if(L.mode=='guided'&&nk!=chars[typed.length]){mist++;beep(0);const b=$('#kb [data-k="'+k+'"]');if(b){b.classList.add('no');setTimeout(()=>b.classList.remove('no'),400)}return}
+      push(nk,k);fill();draw();check()};
+    keyboard($('#kb'),lang,onKey,L.mode!='guided');
+    draw();
+    $('#say').onclick=()=>speak(w.text,lang);$('#slow').onclick=()=>speak(w.text,lang,true);
+    $('#hint').onclick=()=>{if(lock)return;hints++;if(!tgt.startsWith(typed.join(''))){typed=[];disp=[];fill()}if(typed.length<chars.length){push(chars[typed.length]);fill()}draw();check()};
+    document.onkeydown=e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key==='Backspace'?'⌫':e.key.toLowerCase();if(k=='⌫'||(k.length==1&&keys.has(k)))onKey(k)};
+    setTimeout(()=>speak(w.text,lang,true),300);
+  }
+  function done(){
+    document.onkeydown=null;const s=ok==list.length?3:ok/list.length>.6?2:1;
+    app.innerHTML=`<div class="card c"><div class="big">${'⭐'.repeat(s)}</div><h1>خلّصت الدرس!</h1><h2>${ok} من ${list.length}</h2>${bad.length?`<p>راجع: <b>${bad.map(esc).join('، ')}</b></p>`:'<p>ممتاز، من غير ولا غلطة 🏆</p>'}<button class="g" id="again">كمان مرة</button> <button class="l" id="back">الدروس</button></div>`;
+    $('#again').onclick=()=>play(L);$('#back').onclick=lessons;
+  }
+  next();
+}
+boot();
+</script></body></html>

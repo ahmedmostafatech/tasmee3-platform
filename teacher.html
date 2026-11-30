@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>تسميع | لوحة المس</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><main id="app"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>window.STORAGE_KEY='tasmee3-teacher'</script>
+<script src="common.js"></script>
+<script>
+const S={tab:'lessons'};const app=$('#app');
+const q=async p=>{const r=await p;if(r.error){alert(r.error.message);throw r.error}return r.data};
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession();
+  S.user=session&&!session.user.is_anonymous?session.user:null;
+  S.user?main():authView();
+}
+function authView(){
+  app.innerHTML=`<div class="card c"><h1>لوحة المس 👩‍🏫</h1><input id="em" type="email" placeholder="الإيميل" dir="ltr"><input id="pw" type="password" placeholder="كلمة السر (٦ حروف على الأقل)" dir="ltr"><div class="row" style="justify-content:center"><button id="in">دخول</button><button class="t" id="up">إنشاء حساب</button></div></div>`;
+  $('#in').onclick=async()=>{const r=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});if(r.error)return alert(r.error.message);boot()};
+  $('#up').onclick=async()=>{const r=await sb.auth.signUp({email:$('#em').value.trim(),password:$('#pw').value});if(r.error)return alert(r.error.message);if(!r.data.session)alert('اتبعتلك إيميل تأكيد. أكّده وبعدين ادخل.');boot()};
+}
+async function main(){
+  S.classes=await q(sb.from('classes').select('*').order('created_at'));
+  S.cls=(S.cls&&S.classes.find(c=>c.id==S.cls.id))||S.classes[0]||null;
+  render();
+}
+function render(){
+  app.innerHTML=`<div class="row"><h1 style="flex:1">لوحة المس 👩‍🏫</h1><button class="l" data-a="out">خروج</button></div>
+  <div class="card"><div class="row">${S.classes.map(c=>`<button class="${S.cls&&S.cls.id==c.id?'v':'l'}" data-a="cls" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div><div class="row"><input id="cn" placeholder="اسم فصل جديد" style="flex:1"><button class="t" data-a="addcls">+ فصل</button></div></div>`
+  +(S.cls?`<div class="card c">كود الفصل للطلاب<div class="code">${esc(S.cls.code)}</div><small>الطالب يفتح صفحة الطلاب ويكتب الكود واسمه</small></div><div class="row"><button class="${S.tab=='lessons'?'v':'l'}" data-a="tab" data-id="lessons">📚 الدروس</button><button class="${S.tab=='results'?'v':'l'}" data-a="tab" data-id="results">📊 النتائج</button></div><div id="tab"></div>`:'<div class="card">اعمل فصل الأول 👆</div>');
+  if(S.cls)S.tab=='results'?resultsTab():lessonsTab();
+}
+async function lessonsTab(){
+  S.lessons=await q(sb.from('lessons').select('*,words(count)').eq('class_id',S.cls.id).order('created_at'));
+  $('#tab').innerHTML=`<div class="card"><h3>درس جديد</h3><div class="row"><input id="lt" placeholder="عنوان الدرس" style="flex:2"><select id="lm" style="flex:2"><option value="guided">إرشادي: الحرف الغلط مش بيتكتب</option><option value="exam">اختبار: بيتصحح في الآخر</option></select><button class="t" data-a="addlesson">+ درس</button></div></div>`
+  +S.lessons.map(l=>`<div class="card"><div class="row"><b style="flex:1">${esc(l.title)}</b><small>${l.words[0]?l.words[0].count:0} كلمة · ${l.mode=='exam'?'اختبار':'إرشادي'}</small><label><input type="checkbox" ${l.active?'checked':''} data-a="toggle" data-id="${l.id}"> ظاهر للطلاب</label><button class="v" data-a="words" data-id="${l.id}">الكلمات</button><button class="x" data-a="dellesson" data-id="${l.id}">حذف</button></div>${S.lesson==l.id?'<div id="wl"></div>':''}</div>`).join('');
+  if(S.lesson)wordsView();
+}
+async function wordsView(){
+  const ws=await q(sb.from('words').select('*').eq('lesson_id',S.lesson).order('pos'));
+  const el=$('#wl');if(!el)return;
+  el.innerHTML='<hr>'+ws.map(w=>`<div class="row"><span style="font-size:28px">${esc(w.emoji)}</span><b style="flex:1">${esc(w.text)}</b><span>${esc(w.hint)}</span><button class="x" data-a="delword" data-id="${w.id}">✕</button></div>`).join('')
+  +`<h4>إضافة كلمات</h4><small>كلمة في كل سطر بالشكل: الكلمة | المعنى أو التلميح | إيموجي</small><textarea id="bulk" rows="4" placeholder="Father | أب | 👨&#10;أرنب | rabbit | 🐰"></textarea><button class="t" data-a="addwords">+ أضف</button>`;
+}
+async function resultsTab(){
+  const rows=await q(sb.from('attempts').select('correct,mistakes,hints,ms,created_at,students!inner(id,nickname,class_id),words(text)').eq('students.class_id',S.cls.id).order('created_at',{ascending:false}).limit(2000));
+  S.rows=rows;const st={},wd={};
+  rows.forEach(r=>{const s=st[r.students.id]||(st[r.students.id]={n:r.students.nickname,t:0,c:0,ms:0,last:r.created_at});s.t++;s.c+=r.correct?1:0;s.ms+=r.ms||0;
+    const t=(r.words&&r.words.text)||'؟';const w=wd[t]||(wd[t]={t,n:0,bad:0,e:0});w.n++;w.bad+=r.correct?0:1;w.e+=r.mistakes+r.hints});
+  const S1=Object.values(st).sort((a,b)=>a.n.localeCompare(b.n));
+  const W1=Object.values(wd).sort((a,b)=>(b.bad+b.e/2)/b.n-(a.bad+a.e/2)/a.n);
+  $('#tab').innerHTML=rows.length?`<div class="card"><h3>الطلاب</h3><div class="tw"><table><tr><th>الاسم</th><th>محاولات</th><th>نسبة الصح</th><th>متوسط الوقت</th><th>آخر نشاط</th></tr>${S1.map(s=>`<tr><td>${esc(s.n)}</td><td>${s.t}</td><td>${Math.round(s.c/s.t*100)}%</td><td>${Math.round(s.ms/s.t/1000)} ث</td><td>${new Date(s.last).toLocaleDateString('ar-EG')}</td></tr>`).join('')}</table></div></div><div class="card"><h3>أصعب الكلمات</h3><div class="tw"><table><tr><th>الكلمة</th><th>محاولات</th><th>غلط</th><th>أخطاء وتلميحات (متوسط)</th></tr>${W1.map(w=>`<tr><td dir="auto">${esc(w.t)}</td><td>${w.n}</td><td>${Math.round(w.bad/w.n*100)}%</td><td>${(w.e/w.n).toFixed(1)}</td></tr>`).join('')}</table></div></div><button class="g" data-a="csv">⬇️ تصدير Excel (CSV)</button>`:'<div class="card">لسه مفيش نتائج.</div>';
+}
+const ACT={
+  out:async()=>{await sb.auth.signOut();S.user=null;authView()},
+  addcls:async()=>{const name=$('#cn').value.trim();if(!name)return;await q(sb.from('classes').insert({name,teacher_id:S.user.id}));main()},
+  cls:b=>{S.cls=S.classes.find(c=>c.id==b.dataset.id);S.lesson=null;render()},
+  tab:b=>{S.tab=b.dataset.id;render()},
+  addlesson:async()=>{const title=$('#lt').value.trim();if(!title)return;await q(sb.from('lessons').insert({class_id:S.cls.id,title,mode:$('#lm').value}));lessonsTab()},
+  toggle:async b=>{await q(sb.from('lessons').update({active:b.checked}).eq('id',b.dataset.id))},
+  words:b=>{S.lesson=S.lesson==b.dataset.id?null:b.dataset.id;lessonsTab()},
+  dellesson:async b=>{if(!confirm('حذف الدرس وكل كلماته ونتائجه؟'))return;await q(sb.from('lessons').delete().eq('id',b.dataset.id));if(S.lesson==b.dataset.id)S.lesson=null;lessonsTab()},
+  delword:async b=>{await q(sb.from('words').delete().eq('id',b.dataset.id));wordsView()},
+  addwords:async()=>{const L=$('#bulk').value.split('\n').map(s=>s.split('|').map(x=>x.trim())).filter(a=>a[0]);if(!L.length)return;
+    await q(sb.from('words').insert(L.map((a,i)=>({lesson_id:S.lesson,text:a[0].slice(0,60),hint:(a[1]||'').slice(0,80),emoji:(a[2]||'').slice(0,8),pos:Date.now()+i}))));lessonsTab()},
+  csv:()=>{const cell=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+    const csv='\ufeff'+[['الطالب','الكلمة','صح','أخطاء','تلميحات','وقت(ث)','التاريخ']].concat(S.rows.map(r=>[r.students.nickname,r.words&&r.words.text,r.correct?1:0,r.mistakes,r.hints,Math.round((r.ms||0)/1000),r.created_at])).map(a=>a.map(cell).join(',')).join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='results.csv';a.click()}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&ACT[b.dataset.a])ACT[b.dataset.a](b)});
+boot();
+</script></body></html>
