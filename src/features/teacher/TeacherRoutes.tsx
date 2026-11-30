@@ -6,6 +6,7 @@ import { ClassesListPage } from './pages/ClassesListPage';
 import { ClassDetailPage } from './pages/ClassDetailPage';
 import { LessonsListPage } from './pages/LessonsListPage';
 import { LessonEditorPage } from './pages/LessonEditorPage';
+import { TeacherResultsPage } from '@/features/results/TeacherResultsPage';
 
 export const TeacherRoutes: React.FC = () => {
   return (
@@ -17,6 +18,9 @@ export const TeacherRoutes: React.FC = () => {
         <Route path="lessons" element={<LessonsListPage />} />
         <Route path="lessons/new" element={<LessonEditorPage />} />
         <Route path="lessons/:id" element={<LessonEditorPage />} />
+        <Route path="results" element={<TeacherResultsPage />} />
+        <Route path="results/:classId" element={<TeacherResultsPage />} />
+        <Route path="results/:classId/students/:studentId" element={<TeacherResultsPage />} />
         <Route path="*" element={<Navigate to="/teacher" replace />} />
       </Route>
     </Routes>

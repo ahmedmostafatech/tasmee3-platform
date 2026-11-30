@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { Card, Button, Skeleton, Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, Table, TableHeader, TableBody, TableRow, TableHead, TableCell, Tabs, TabsList, TabsTrigger, TabsContent, toast } from '@/components/ui';
 import { UserPlus, RefreshCw, Printer, Trash2 } from 'lucide-react';
 import { ClassItem, StudentItem } from '../types';
+import { ClassResultsPanel } from '@/features/results/TeacherResultsPage';
 
 export const ClassDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -171,7 +172,7 @@ export const ClassDetailPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Header breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-slate-500">
+      <div className="class-report-hide flex items-center gap-2 text-sm text-slate-500">
         <Link to="/teacher/classes" className="hover:text-indigo-600">
           فصولي
         </Link>
@@ -180,7 +181,7 @@ export const ClassDetailPage: React.FC = () => {
       </div>
 
       {/* Class Overview Card */}
-      <Card theme="staff" className="p-6">
+      <Card theme="staff" className="class-report-hide p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-800">{classData.name}</h1>
@@ -295,10 +296,11 @@ export const ClassDetailPage: React.FC = () => {
 
       {/* Tabs */}
       <Tabs defaultValue="students" className="w-full">
-        <TabsList theme="staff">
+        <TabsList theme="staff" className="class-report-hide">
           <TabsTrigger theme="staff" value="students">
             قائمة الطلاب ({students.length})
           </TabsTrigger>
+          <TabsTrigger theme="staff" value="results">النتائج</TabsTrigger>
         </TabsList>
 
         <TabsContent value="students" className="mt-4">
@@ -359,6 +361,7 @@ export const ClassDetailPage: React.FC = () => {
             </Table>
           </div>
         </TabsContent>
+        <TabsContent value="results" className="mt-4"><ClassResultsPanel classId={classData.id} /></TabsContent>
       </Tabs>
 
       {/* Printable Cards Modal */}

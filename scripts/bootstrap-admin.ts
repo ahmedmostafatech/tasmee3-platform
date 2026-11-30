@@ -6,6 +6,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
+import { randomBytes } from 'node:crypto';
 
 const email = process.argv[2];
 
@@ -62,7 +63,7 @@ async function main() {
   } else {
     console.log(`User does not exist. Creating new user with role super_admin...`);
     // Random temporary password
-    const tempPassword = `Admin!${Math.random().toString(36).substring(2, 12)}A1#`;
+    const tempPassword = randomBytes(48).toString('base64url');
     const { data: createData, error: createError } = await supabase.auth.admin.createUser({
       email,
       password: tempPassword,
@@ -78,7 +79,14 @@ async function main() {
 
     userId = createData.user.id;
     console.log(`Created new admin user.`);
-    console.log(`Temporary password generated: ${tempPassword}`);
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${(process.env.APP_ORIGIN || 'https://tasmee3-platform.vercel.app').replace(/\/$/, '')}/accept-invite`,
+    });
+    if (resetError) {
+      console.error('The account was created, but its password setup email could not be sent. Check the Auth email settings, then request a password reset.');
+      process.exit(1);
+    }
+    console.log('A password setup link was requested by email. No temporary password is printed.');
   }
 
   // Ensure profile is created & active
@@ -90,11 +98,12 @@ async function main() {
   });
 
   if (profileError) {
-    console.warn('Warning updating profile record:', profileError.message);
+    console.error('The administrator profile could not be activated. Check the database migrations before retrying.');
+    process.exit(1);
   }
 
   console.log(`\nSuccess! ${email} is now a super_admin.`);
-  console.log('Now log in at /login with this account.');
+  console.log('Now log in at /login and enroll TOTP MFA before opening /admin.');
 }
 
 main().catch((err) => {

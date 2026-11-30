@@ -12,7 +12,7 @@ interface Recognition {
 }
 type RecognitionConstructor = new () => Recognition;
 
-export function useMicrophone(lang: 'ar' | 'en', onAnswer: (text: string) => void) {
+export function useMicrophone(lang: 'ar' | 'en', onAnswer: (text: string) => void, enabled = true) {
   const [listening, setListening] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const recognition = useRef<Recognition | null>(null);
@@ -21,13 +21,21 @@ export function useMicrophone(lang: 'ar' | 'en', onAnswer: (text: string) => voi
   const browser = window as unknown as { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor };
   const Constructor = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
   // Never send a child's microphone recording to a remote recognition service.
-  const supported = !!Constructor && 'processLocally' in Constructor.prototype;
+  const supported = enabled && !!Constructor && 'processLocally' in Constructor.prototype;
   const stop = () => {
     const active = recognition.current;
     if (active) { active.onresult = null; active.abort(); }
     recognition.current = null;
     setListening(false);
   };
+  useEffect(() => {
+    if (!enabled) {
+      const active = recognition.current;
+      if (active) { active.onresult = null; active.abort(); }
+      recognition.current = null;
+      setListening(false);
+    }
+  }, [enabled]);
   useEffect(() => {
     const stopWhenHidden = () => {
       if (document.hidden) {

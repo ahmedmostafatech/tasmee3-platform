@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './useAuth';
 import { UserRole } from './authTypes';
 import { Spinner } from '@/components/ui';
+import { AccountStatusScreen } from './AccountStatusScreen';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -27,6 +28,9 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   if (!user) {
     return <Navigate to={location.pathname.startsWith('/student') ? '/student/login' : '/login'} state={{ from: location }} replace />;
   }
+
+  if (!profile) return <AccountStatusScreen />;
+  if (profile.status === 'pending') return <AccountStatusScreen pending />;
 
   // Check if account is suspended
   if (profile?.status === 'suspended') {

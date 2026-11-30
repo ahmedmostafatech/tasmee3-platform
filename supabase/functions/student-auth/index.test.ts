@@ -24,6 +24,7 @@ const login = (body: unknown = { classCode: 'ABC234', studentId, secret: 'ðŸŽâ­
 
 beforeEach(async () => {
   vi.resetAllMocks();
+  environment.APP_ORIGIN = origin;
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('Deno', { env: { get: (key: string) => environment[key] }, serve: (handler: typeof handle) => { handle = handler; } });
   admin.rpc.mockImplementation(async (name: string) => ({ data: name === 'consume_student_auth_rate' ? true : authId, error: null }));
@@ -36,6 +37,15 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('student-auth HTTP boundary', () => {
+  it('hides the picker when the global join flag is disabled', async () => {
+    const chain = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() };
+    chain.select.mockReturnValue(chain); chain.eq.mockReturnValue(chain);
+    chain.maybeSingle.mockResolvedValue({ data: { enabled: false }, error: null });
+    admin.from.mockReturnValue(chain);
+    const response = await handle(new Request('https://edge.example?classCode=ABC234', { headers: { origin } }));
+    expect(await response.json()).toEqual({ students: [] });
+    expect(admin.from).toHaveBeenCalledTimes(1);
+  });
   it('returns student tokens only after a verified secret', async () => {
     const response = await handle(login());
     expect(response.status).toBe(200);
@@ -82,6 +92,28 @@ describe('student-auth HTTP boundary', () => {
     const response = await handle(new Request('https://edge.example', { method: 'OPTIONS', headers: { origin } }));
     expect(response.status).toBe(204);
     expect(admin.rpc).not.toHaveBeenCalled();
+  });
+  it('serves the deployed production origin when APP_ORIGIN is absent', async () => {
+    delete environment.APP_ORIGIN;
+    const response = await handle(new Request('https://edge.example', {
+      method: 'OPTIONS', headers: { origin: 'https://tasmee3-platform.vercel.app' },
+    }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://tasmee3-platform.vercel.app');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+  it('never turns missing configuration into a wildcard or an allowed null origin', async () => {
+    delete environment.APP_ORIGIN;
+    const response = await handle(new Request('https://edge.example', { method: 'OPTIONS', headers: { origin: 'null' } }));
+    expect(response.status).toBe(403);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://tasmee3-platform.vercel.app');
+  });
+  it('accepts an explicitly configured origin with a trailing slash', async () => {
+    environment.APP_ORIGIN = `${origin}/`;
+    const response = await handle(new Request('https://edge.example', { method: 'OPTIONS', headers: { origin } }));
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin);
   });
   it('exposes only the first name and avatar in the picker', async () => {
     const chain = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn(), order: vi.fn(), limit: vi.fn() };

@@ -9,6 +9,7 @@ import { answerLetters, normalizeAnswer, shuffle, starsFor } from './engine';
 import { chime, playWord, speak, stopAudio } from './audio';
 import { LetterBoard } from './LetterBoard';
 import { useMicrophone } from './useMicrophone';
+import { useMicrophonePolicy } from './useMicrophonePolicy';
 
 export default function PlayPage() {
   const { assignmentId } = useParams();
@@ -133,7 +134,8 @@ function WordRound({ word, words, assignment, strict, onNext }: {
     if (tile !== undefined) setUsed(current => [...current, tile]);
     if (assignment.mode !== 'exam' && normalizeAnswer(answer, word.lang, strict) === target) void finish(answer, true);
   };
-  const microphone = useMicrophone(word.lang, acceptInput);
+  const microphoneEnabled = useMicrophonePolicy();
+  const microphone = useMicrophone(word.lang, acceptInput, microphoneEnabled);
   const deleteLetter = () => {
     const parts = answerLetters(typed, word.lang, strict);
     setTyped(parts.slice(0, -1).join(''));

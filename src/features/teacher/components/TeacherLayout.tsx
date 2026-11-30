@@ -1,20 +1,23 @@
 import React from 'react';
 import { NavLink, Outlet, Link } from 'react-router-dom';
 import { useAuth } from '@/features/auth';
-import { LayoutDashboard, Users, BookOpen, LogOut } from 'lucide-react';
+import { LayoutDashboard, Users, BookOpen, LogOut, BarChart3 } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { usePlatformMessages } from '../usePlatformMessages';
 
 export const TeacherLayout: React.FC = () => {
   const { profile, signOut } = useAuth();
+  const messages = usePlatformMessages();
 
   const navLinks = [
     { to: '/teacher', label: 'الرئيسية', icon: LayoutDashboard, end: true },
     { to: '/teacher/classes', label: 'فصولي', icon: Users },
     { to: '/teacher/lessons', label: 'دروسي والقوالب', icon: BookOpen },
+    { to: '/teacher/results', label: 'النتائج', icon: BarChart3 },
   ];
 
   return (
-    <div className="min-h-screen bg-staff-bg font-staff text-staff-ink flex flex-col md:flex-row" dir="rtl">
+    <div className="teacher-shell min-h-screen bg-staff-bg font-staff text-staff-ink flex flex-col md:flex-row" dir="rtl">
       {/* Desktop Sidebar (RTL Right side) */}
       <aside className="hidden md:flex flex-col w-64 bg-white border-s border-staff-border p-6 shadow-sm">
         <div className="flex items-center gap-3 mb-8">
@@ -79,7 +82,9 @@ export const TeacherLayout: React.FC = () => {
         </header>
 
         <div className="flex-1 p-6 md:p-8 overflow-y-auto">
+          {messages.maintenance && <div role="status" className="mb-6 p-4 rounded-staff border border-amber-300 bg-amber-50 text-amber-950 text-sm leading-7 break-words print:hidden"><strong>تنبيه من إدارة المنصة: </strong>{messages.maintenance}</div>}
           <Outlet />
+          {messages.support && <aside aria-label="التواصل مع الدعم" className="mt-8 p-4 rounded-staff border border-slate-200 bg-white text-sm text-slate-600 leading-7 break-words print:hidden"><h2 className="font-semibold text-slate-800">محتاج مساعدة؟</h2><p>{messages.support}</p></aside>}
         </div>
       </main>
 

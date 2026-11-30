@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
 import { getAdminClient } from '../_shared/auth.ts';
 import { studentPassword } from '../_shared/student-password.ts';
+import { getCorsHeaders, handleCors } from '../_shared/cors.ts';
 
 const codeSchema = z.string().regex(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
 const loginSchema = z.object({
@@ -20,17 +21,12 @@ const loginSchema = z.object({
 const genericError = 'استنى شوية وجرّب تاني';
 
 Deno.serve(async req => {
-  const origin = Deno.env.get('APP_ORIGIN');
+  const corsResponse = handleCors(req);
+  if (corsResponse) return corsResponse;
   const headers = {
-    'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Vary': 'Origin',
-    'Access-Control-Allow-Origin': origin ?? 'null',
-    'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    ...getCorsHeaders(), 'Content-Type': 'application/json',
   };
   const reply = (body: unknown,status = 200) => new Response(JSON.stringify(body),{status,headers});
-  if (!origin) return reply({error: genericError},503);
-  if (req.headers.get('origin') && req.headers.get('origin') !== origin) return reply({error: genericError},403);
-  if (req.method === 'OPTIONS') return new Response(null,{status:204,headers});
   if (!['GET','POST'].includes(req.method)) return reply({error:genericError},405);
   try {
     const admin = getAdminClient();
@@ -44,6 +40,9 @@ Deno.serve(async req => {
     if (req.method === 'GET') {
       const parsed = codeSchema.safeParse(new URL(req.url).searchParams.get('classCode'));
       if (!parsed.success) return reply({error:genericError},400);
+      const {data: joinFlag,error: flagError} = await admin.from('feature_flags').select('enabled').eq('key','join_open').maybeSingle();
+      if (flagError) throw flagError;
+      if (joinFlag?.enabled === false) return reply({students:[]});
       const {data: classroom,error} = await admin.from('classes').select('id')
         .eq('code',parsed.data).eq('join_open',true).eq('roster_visible',true).eq('archived',false).maybeSingle();
       if (error) throw error;

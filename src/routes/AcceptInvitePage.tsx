@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { Button, Input, Card, toast } from '@/components/ui';
 import { Lock, CheckCircle2 } from 'lucide-react';
+import { useAuth } from '@/features/auth';
 
 export const AcceptInvitePage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+  const { refreshProfile } = useAuth();
 
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,12 +42,8 @@ export const AcceptInvitePage: React.FC = () => {
         return;
       }
 
-      // Update profile status to active
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        await supabase.from('profiles').update({ status: 'active' }).eq('id', user.id);
-      }
-
+      // Only a verified administrator can approve a teacher account.
+      await refreshProfile();
       toast.success('تم تعيين كلمة المرور بنجاح!');
       navigate('/teacher');
     } catch (err: unknown) {
@@ -69,12 +67,13 @@ export const AcceptInvitePage: React.FC = () => {
         <Card theme="staff" className="p-8">
           <form onSubmit={handleSetPassword} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              <label htmlFor="invite-password" className="block text-sm font-medium text-slate-700 mb-1.5">
                 كلمة المرور الجديدة (10 خانات على الأقل)
               </label>
               <div className="relative">
                 <Input
                   theme="staff"
+                  id="invite-password"
                   type="password"
                   placeholder="••••••••••"
                   value={password}
@@ -88,12 +87,13 @@ export const AcceptInvitePage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              <label htmlFor="invite-password-confirm" className="block text-sm font-medium text-slate-700 mb-1.5">
                 تأكيد كلمة المرور
               </label>
               <div className="relative">
                 <Input
                   theme="staff"
+                  id="invite-password-confirm"
                   type="password"
                   placeholder="••••••••••"
                   value={confirmPassword}
@@ -113,7 +113,7 @@ export const AcceptInvitePage: React.FC = () => {
               disabled={isLoading}
               className="w-full justify-center"
             >
-              {isLoading ? 'جاري الحفظ...' : 'تأكيد ودخول لوحة المعلم'}
+              {isLoading ? 'جاري الحفظ...' : 'حفظ كلمة المرور والمتابعة'}
             </Button>
           </form>
         </Card>

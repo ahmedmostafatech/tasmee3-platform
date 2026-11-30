@@ -1,0 +1,47 @@
+.teacher-results { min-width: 0; overflow-wrap: anywhere; }
+.results-page-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.results-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 16px; background: white; border: 1px solid #e2e8f0; border-radius: 12px; }
+.results-field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 600; min-width: 0; }
+.results-field input, .results-field select { border: 1px solid #94a3b8; border-radius: 8px; background: white; color: #1f2340; padding: 8px 12px; min-height: 44px; min-width: 160px; max-width: 100%; }
+.results-field input:focus-visible, .results-field select:focus-visible { outline: 3px solid #a5b4fc; outline-offset: 2px; }
+.results-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); gap: 16px; }
+.results-table-scroll { width: 100%; overflow-x: auto; }
+.results-table { width: 100%; border-collapse: collapse; text-align: start; font-size: 14px; }
+.results-table th, .results-table td { padding: 12px; text-align: start; border-block-end: 1px solid #e2e8f0; vertical-align: middle; }
+.results-table thead th { color: #475569; font-weight: 600; background: #f8fafc; white-space: nowrap; }
+.results-table tbody th { font-weight: 600; }
+.results-heatmap { min-width: 420px; }
+.results-heatmap td { text-align: center; }
+.results-heat-cell { display: inline-block; min-width: 58px; padding: 9px 5px; border-radius: 8px; font-weight: 600; white-space: nowrap; }
+.results-heat-cell[data-band='strong'] { background: #d1fae5; color: #065f46; }
+.results-heat-cell[data-band='practice'] { background: #fef3c7; color: #78350f; }
+.results-heat-cell[data-band='support'] { background: #ede9fe; color: #5b21b6; }
+.results-heat-cell[data-band='empty'] { background: #f1f5f9; color: #475569; }
+.results-pagination { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-block-start: 16px; }
+.results-notice { padding: 16px; border: 1px solid #fbbf24; border-radius: 12px; background: #fffbeb; color: #78350f; font-size: 14px; line-height: 1.8; }
+.results-chart { overflow-x: auto; }
+.results-chart svg { width: 100%; min-width: 600px; height: auto; max-height: 310px; direction: ltr; }
+.results-section { min-width: 0; }
+@media (max-width: 480px) { .results-filters > .results-field { width: 100%; } .results-field input { width: 100%; } .results-table th, .results-table td { padding: 10px 8px; } }
+@media print {
+  body:has(.teacher-results) { background: white; color: #111827; }
+  body:has(.teacher-results) .teacher-shell > aside, body:has(.teacher-results) .teacher-shell > nav,
+  body:has(.teacher-results) .teacher-shell > main > header, .teacher-results .no-print,
+  body:has(.teacher-results) .class-report-hide { display: none !important; }
+  body:has(.teacher-results) .teacher-shell > main { padding: 0 !important; }
+  body:has(.teacher-results) .teacher-shell > main > div { padding: 0 !important; overflow: visible !important; }
+  .teacher-results { max-width: none !important; font-size: 10pt; }
+  .teacher-results .results-kpis { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .teacher-results .results-section { box-shadow: none; break-inside: auto; border-color: #cbd5e1; }
+  .teacher-results .results-table-scroll { overflow: visible; }
+  .teacher-results .results-table { min-width: 0; font-size: 9pt; }
+  .teacher-results .results-table th, .teacher-results .results-table td { padding: 6px; }
+  .teacher-results .results-table tr { break-inside: avoid; }
+  .teacher-results .results-table thead { display: table-header-group; }
+  .teacher-results .results-chart { break-inside: avoid; overflow: visible; }
+  .teacher-results .results-chart svg { min-width: 0; }
+  .teacher-results .results-heat-cell { min-width: 0; padding: 4px; print-color-adjust: exact; }
+  .teacher-results button { color: inherit; text-decoration: none; }
+  .teacher-results details:not([open]) { display: none; }
+  @page { size: A4 landscape; margin: 12mm; }
+}

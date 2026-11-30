@@ -1,7 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
-import { getAdminClient, logAudit } from '../_shared/auth.ts';
+import { getAdminClient, logAudit, verifyAdmin } from '../_shared/auth.ts';
 import { studentPassword } from '../_shared/student-password.ts';
 
 const EMOJI_PALETTE = ['🍎', '⭐', '🚗', '🐱', '🚀', '🌞', '⚽', '🍦', '🎈'];
@@ -21,43 +21,41 @@ function generatePicturePassword(): string[] {
 
 const rosterSchema = z.object({
   classId: z.string().uuid(),
-  names: z.array(z.string().min(1).max(50)).min(1).max(100),
-});
+  names: z.array(z.string().trim().min(1).max(50)).min(1).max(100),
+}).strict();
 
 serve(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
+  const reply = (error: string, code: string, status: number) => new Response(JSON.stringify({ error, code }), {
+    status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+  if (req.method !== 'POST') return reply('طريقة الطلب غير مدعومة', 'method_not_allowed', 405);
 
   try {
     const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: 'Missing Authorization' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+    if (!authHeader?.match(/^Bearer\s+\S+$/i)) {
+      return reply('جلسة الدخول انتهت. سجّل الدخول تاني', 'session_required', 401);
     }
 
-    const token = authHeader.replace('Bearer ', '');
+    const token = authHeader.replace(/^Bearer\s+/i, '');
     const supabase = getAdminClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser(token);
 
     if (authError || !user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return reply('جلسة الدخول انتهت. سجّل الدخول تاني', 'session_required', 401);
     }
 
     if (!['teacher', 'super_admin'].includes(user.app_metadata?.role)) {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), {
-        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return reply('الحساب ده مش حساب معلّم معتمد. تواصل مع مسؤول المنصة', 'staff_role_required', 403);
     }
-    const { data: profile } = await supabase.from('profiles').select('status').eq('id', user.id).single();
+    if (user.app_metadata.role === 'super_admin') await verifyAdmin(req);
+    const { data: profile, error: profileError } = await supabase.from('profiles').select('status').eq('id', user.id).single();
+    if (profileError) return reply('مش قادرين نتحقق من حالة الحساب. جرّب تاني', 'profile_unavailable', 503);
     if (profile?.status !== 'active') {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), {
-        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return profile?.status === 'pending'
+        ? reply('حسابك مستني موافقة مسؤول المنصة. اطلب منه تفعيل الحساب وبعدها سجّل الدخول تاني', 'staff_approval_required', 403)
+        : reply('الحساب غير نشط. تواصل مع مسؤول المنصة', 'staff_inactive', 403);
     }
 
     const body = await req.json();
@@ -89,11 +87,11 @@ serve(async (req) => {
     const isAdmin = user.app_metadata?.role === 'super_admin';
 
     if (!isOwner && !isAdmin) {
-      return new Response(JSON.stringify({ error: 'Forbidden: You do not own this class' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return reply('الفصل ده تابع لمعلّم تاني. افتح فصل من فصولك', 'class_access_denied', 403);
     }
+
+    const pepper = Deno.env.get('STUDENT_AUTH_PEPPER') ?? '';
+    if (pepper.length < 32) return reply('دخول الطلاب لسه محتاج إعداد من مسؤول المنصة', 'student_auth_not_configured', 503);
 
     const createdStudents = [];
 
@@ -108,7 +106,7 @@ serve(async (req) => {
 
       // Create student user in Supabase auth (dummy email)
       const email = `s-${studentUid}@students.invalid`;
-      const tempPassword = await studentPassword(studentUid, Deno.env.get('STUDENT_AUTH_PEPPER') ?? '');
+      const tempPassword = await studentPassword(studentUid, pepper);
 
       const { data: authUser, error: createAuthError } = await supabase.auth.admin.createUser({
         email,
@@ -180,7 +178,13 @@ serve(async (req) => {
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof Response) {
+      return new Response(error.body, {
+        status: error.status,
+        headers: { ...corsHeaders, ...Object.fromEntries(error.headers), 'Content-Type': 'application/json' },
+      });
+    }
     return new Response(
       JSON.stringify({ error: 'Unable to create students. Please try again.' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
