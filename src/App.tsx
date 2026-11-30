@@ -8,7 +8,7 @@ import { UiDemoPage } from '@/routes/UiDemoPage';
 import { StaffLoginPage } from '@/routes/StaffLoginPage';
 import { SuspendedPage } from '@/routes/SuspendedPage';
 import { AcceptInvitePage } from '@/routes/AcceptInvitePage';
-import { TeacherDashboardPage } from '@/routes/TeacherDashboardPage';
+import { TeacherRoutes } from '@/features/teacher/TeacherRoutes';
 import { AdminDashboardPage } from '@/routes/AdminDashboardPage';
 import { AuthProvider, ProtectedRoute } from '@/features/auth';
 import { ToastProvider } from '@/components/ui';
@@ -34,7 +34,7 @@ export const App: React.FC = () => {
             path="/teacher/*"
             element={
               <ProtectedRoute allowedRoles={['teacher', 'super_admin']}>
-                <TeacherDashboardPage />
+                <TeacherRoutes />
               </ProtectedRoute>
             }
           />
