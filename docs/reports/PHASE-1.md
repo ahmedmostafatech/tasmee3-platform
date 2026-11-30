@@ -1,5 +1,5 @@
 # Phase 1 report - Database, RLS, auth, roles, admin bootstrap
-Date: 2026-11-30 | Branch/PR: phase/1-data-model | Commit: pending human review
+Date: 2026-11-30 | Branch/PR: phase/1-data-model | Commit: 713e68c
 
 ## Summary (max 5 lines)
 Phase 1 established the secure database schema, complete RLS matrix (deny by default on all tables for anon), security helpers (`auth_role`, `is_admin`, `student_id`, `owns_class`), and automated triggers (`on_auth_user_created` strictly mirroring `app_metadata.role`, Leitner interval trigger on attempts). Privilege operations and staff onboarding were isolated into Edge Functions (`admin-teacher-invite`, `admin-user-manage`), and `scripts/bootstrap-admin.ts` was implemented. Frontend auth context, role UX routing (`/login`, `/teacher`, `/admin`, `/suspended`, `/accept-invite`), and pgTAP tests were successfully constructed. (Per user request, mandatory MFA enforcement was deferred as an optional future enhancement).
