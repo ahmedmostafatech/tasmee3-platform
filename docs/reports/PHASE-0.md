@@ -1,5 +1,5 @@
 # Phase 0 report - Foundation, environment, deploy skeleton
-Date: 2026-11-30 | Branch/PR: phase/0-foundation | Commit: pending human review
+Date: 2026-11-30 | Branch/PR: phase/0-foundation | Commit: 35aacaa
 
 ## Summary (max 5 lines)
 Phase 0 foundation is completely scaffolded: Vite + React 18 + TS strict + Tailwind (with RTL logical properties and dual kid/staff design tokens) + self-hosted fonts (@fontsource Baloo Bhaijaan 2 & Cairo). Implemented Zod-validated env handling, ConfigErrorScreen, Supabase client (`tasmee3-auth`), interactive `/health` connectivity page with `0000_ping.sql` RPC, comprehensive base UI kit with `/ui` demo route, full `vercel.json` security headers & CSP, and GitHub Actions CI workflow with bundle secret scanning.
