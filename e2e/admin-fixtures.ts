@@ -104,7 +104,7 @@ export async function adminFixture(page: Page, role: Role = 'super_admin', initi
 
 export async function loginAdminFixture(page: Page) {
   await page.goto('/login');
-  await page.getByPlaceholder('teacher@school.com').fill('fixture@example.invalid');
+  await page.getByPlaceholder('teacher@example.invalid').fill('fixture@example.invalid');
   await page.getByPlaceholder('••••••••••').fill('test-only-password');
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
 }

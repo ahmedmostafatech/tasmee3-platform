@@ -57,9 +57,9 @@ To complete task 8 (Remote linking & production deployment), the human must run 
    pnpm dlx vercel login
    pnpm dlx vercel link
    pnpm dlx vercel env add VITE_SUPABASE_URL production
-   # Enter value: https://ilnnsuscfbgfavkifrql.supabase.co
+   # Enter value: https://your-project-ref.supabase.co
    pnpm dlx vercel env add VITE_SUPABASE_ANON_KEY production
-   # Enter value: sb_publishable_gvUFJep0zwaA_SFOVONZHw_kBJ0feg6
+   # Enter value: YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
    pnpm dlx vercel --prod
    ```
 

@@ -23,10 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment secrets
-.env
-.env*.local
-.env.secrets*
+# Environment files: keep only non-secret examples
+.env*
 !.env.example
 
 # Supabase

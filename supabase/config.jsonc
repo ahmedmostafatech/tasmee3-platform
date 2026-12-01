@@ -126,7 +126,7 @@
     // Uncomment to expose additional ports for testing user applications that send emails.
     // "smtp_port": 54325,
     // "pop3_port": 54326,
-    // "admin_email": "admin@email.com",
+    // "admin_email": "admin@example.invalid",
     // "sender_name": "Admin",
   },
 
@@ -278,7 +278,7 @@
       //   "port": 587,
       //   "user": "apikey",
       //   "pass": "env(SENDGRID_API_KEY)",
-      //   "admin_email": "admin@email.com",
+      //   "admin_email": "admin@example.invalid",
       //   "sender_name": "Admin"
       // },
 

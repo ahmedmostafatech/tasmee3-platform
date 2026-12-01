@@ -78,7 +78,7 @@ export const StaffLoginPage: React.FC = () => {
                 <Input
                   theme="staff"
                   type="email"
-                  placeholder="teacher@school.com"
+                  placeholder="teacher@example.invalid"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={isLoading}

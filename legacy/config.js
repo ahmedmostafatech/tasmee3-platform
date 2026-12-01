@@ -1,1 +1,2 @@
-window.CFG={url:"https://ilnnsuscfbgfavkifrql.supabase.co",key:"sb_publishable_gvUFJep0zwaA_SFOVONZHw_kBJ0feg6"};
+// Legacy demonstration only. The React application reads VITE_* environment variables.
+window.CFG={url:"https://your-project-ref.supabase.co",key:"YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY"};
