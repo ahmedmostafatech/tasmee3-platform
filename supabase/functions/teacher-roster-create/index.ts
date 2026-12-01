@@ -3,6 +3,7 @@ import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { getAdminClient, logAudit, verifyAdmin } from '../_shared/auth.ts';
 import { studentPassword } from '../_shared/student-password.ts';
+import { decryptStudentPin, encryptStudentPin } from '../_shared/student-pin-vault.ts';
 import { profileLookupFailure } from '../_shared/errors.ts';
 
 const AVATAR_PALETTE = ['bear', 'cat', 'fox', 'lion', 'panda', 'rabbit', 'koala', 'owl'];
@@ -23,6 +24,7 @@ function generatePin(): string {
 const rosterSchema = z.union([
   z.object({ classId: z.string().uuid(), names: z.array(z.string().trim().min(1).max(50)).min(1).max(100) }).strict(),
   z.object({ classId: z.string().uuid(), action: z.literal('reset_pin'), studentId: z.string().uuid() }).strict(),
+  z.object({ classId: z.string().uuid(), action: z.literal('list_login_cards') }).strict(),
 ]);
 
 serve(async (req) => {
@@ -96,18 +98,32 @@ serve(async (req) => {
     if (pepper.length < 32) return reply('دخول الطلاب لسه محتاج إعداد من مسؤول المنصة', 'student_auth_not_configured', 503);
 
     if ('action' in parseResult.data) {
+      if (parseResult.data.action === 'list_login_cards') {
+        // The actor, active account and exact class ownership were verified above.
+        // Viewing credentials is audited before any recoverable value is returned.
+        await logAudit(supabase, user.id, user.app_metadata.role, 'student_login_cards_view', 'class', classId, {});
+        const { data: cards, error: cardsError } = await supabase.rpc('list_student_login_cards', { p_class_id: classId });
+        if (cardsError || !Array.isArray(cards)) return reply('تعذّر تحميل بطاقات الدخول. جرّب مرة أخرى.', 'login_cards_unavailable', 503);
+        const students = await Promise.all(cards.map(async (card: { id: string; name: string; avatar: string; pin_ciphertext: unknown }) => ({
+          id: card.id, name: card.name, avatar: card.avatar,
+          loginPin: await decryptStudentPin(card.id, card.pin_ciphertext, pepper),
+        })));
+        return new Response(JSON.stringify({ success: true, students, classCode: classData.code, className: classData.name }), {
+          status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        });
+      }
       const { data: student, error: studentError } = await supabase.from('students')
         .select('id,display_name,avatar,auth_user_id').eq('id', parseResult.data.studentId)
         .eq('class_id', classId).eq('archived', false).single();
       if (studentError || !student?.auth_user_id) return reply('الطالب غير متاح في الفصل ده', 'student_not_found', 404);
       const loginPin = generatePin();
-      const { data: hash, error: hashError } = await supabase.rpc('hash_student_secret', { p_secret: loginPin });
-      if (hashError || !hash) throw new Error('Unable to secure student credentials');
+      const ciphertext = await encryptStudentPin(student.id, loginPin, pepper);
       await logAudit(supabase, user.id, user.app_metadata.role, 'student_pin_reset_requested', 'student', student.id, {});
-      const { error: updateError } = await supabase.from('students')
-        .update({ secret_hash: hash, failed_attempts: 0, locked_until: null })
-        .eq('id', student.id).eq('class_id', classId);
+      const { data: reset, error: updateError } = await supabase.rpc('reset_student_login_card', {
+        p_student_id: student.id, p_class_id: classId, p_pin: loginPin, p_pin_ciphertext: ciphertext,
+      });
       if (updateError) throw new Error('Unable to reset student credentials');
+      if (reset !== true) return reply('الطالب غير متاح في الفصل ده', 'student_not_found', 404);
       await logAudit(supabase, user.id, user.app_metadata.role, 'student_pin_reset', 'student', student.id, {});
       return new Response(JSON.stringify({ success: true, students: [{ id: student.id, name: student.display_name,
         avatar: student.avatar, classCode: classData.code, className: classData.name, loginPin }] }), {
@@ -123,6 +139,7 @@ serve(async (req) => {
 
       const studentUid = crypto.randomUUID();
       const loginPin = generatePin();
+      const ciphertext = await encryptStudentPin(studentUid, loginPin, pepper);
       const avatar = randomPick(AVATAR_PALETTE);
 
       // Create student user in Supabase auth (dummy email)
@@ -141,43 +158,24 @@ serve(async (req) => {
         throw new Error('Unable to create student');
       }
 
-      // Hash secret
-      const { data: hashData, error: hashError } = await supabase.rpc('hash_student_secret', {
-        p_secret: loginPin,
+      // Commit the bcrypt verifier and recoverable encrypted copy in one DB transaction.
+      const { data: studentRecord, error: studentError } = await supabase.rpc('create_student_with_login_card', {
+        p_student_id: studentUid, p_class_id: classId, p_auth_user_id: authUser.user.id,
+        p_display_name: trimmedName, p_avatar: avatar, p_pin: loginPin, p_pin_ciphertext: ciphertext,
       });
 
-      if (hashError || !hashData) {
-        await supabase.auth.admin.deleteUser(authUser.user.id);
-        throw new Error('Unable to secure student credentials');
-      }
-      const secretHash = hashData;
-
-      // Insert student record
-      const { data: studentRecord, error: studentError } = await supabase
-        .from('students')
-        .insert({
-          id: studentUid,
-          class_id: classId,
-          auth_user_id: authUser.user.id,
-          display_name: trimmedName,
-          avatar,
-          secret_hash: secretHash,
-        })
-        .select()
-        .single();
-
-      if (studentError) {
+      if (studentError || studentRecord !== studentUid) {
         await supabase.auth.admin.deleteUser(authUser.user.id);
         throw new Error('Unable to create student');
       }
 
       createdStudents.push({
-        id: studentRecord.id,
+        id: studentUid,
         name: trimmedName,
         avatar,
         classCode: classData.code,
         className: classData.name,
-        loginPin, // returned ONCE for printing
+        loginPin,
       });
     }
 

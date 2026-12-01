@@ -51,13 +51,21 @@ export async function clearStudentCache(userId: string): Promise<void> {
 }
 
 export async function syncAttempts(userId: string, send: (attempt: Attempt) => Promise<void>, store = attemptStore): Promise<number> {
-  const pending = (await store.list()).filter(attempt => attempt.userId === userId);
+  const pending = (await store.list()).filter(attempt => attempt.userId === userId)
+    .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
   let firstError: unknown;
+  const blockedWords = new Set<string>();
   for (const attempt of pending) {
+    const key = `${attempt.assignmentId}:${attempt.wordId}`;
+    if (blockedWords.has(key)) continue;
     try {
       await send(attempt);
       await store.remove(attempt.id);
-    } catch (error) { firstError ??= error; }
+    } catch (error) {
+      firstError ??= error;
+      // A later answer must not arrive before an older pending answer for this word.
+      blockedWords.add(key);
+    }
   }
   if (firstError) throw firstError;
   return pending.length;

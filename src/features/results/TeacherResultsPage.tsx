@@ -7,6 +7,8 @@ import { attemptsByDay, commonLetterErrors, formatDuration, heatmap, studentResu
 import { loadClassResults, MAX_DETAIL_ATTEMPTS, validateRange } from './api';
 import { downloadCsv } from './csv';
 import { TrendChart } from './TrendChart';
+import { DifficultWordReviewButton } from './DifficultWordReviewButton';
+import { ParentReport } from './ParentReport';
 import type { ClassResults, ResultAttempt, ResultStudent } from './types';
 import './results.css';
 
@@ -173,7 +175,7 @@ export function ClassResultsPanel({ classId, initialStudentId }: { classId: stri
             {!analysis.students.length && <tr><td colSpan={6}>لسه مفيش طلاب في الفصل.</td></tr>}
           </tbody></table></div>
         </Card>
-        {selectedStudent && <StudentDetail student={selectedStudent} attempts={data.attempts.filter(attempt => attempt.student_id === selectedStudent.id)} data={data}
+        {selectedStudent && <StudentDetail student={selectedStudent} attempts={data.attempts.filter(attempt => attempt.student_id === selectedStudent.id)} data={data} range={range}
           onClose={() => setStudentId(null)} onExport={() => exportAttempts(selectedStudent)} />}
       </> : null}
   </section>;
@@ -191,8 +193,8 @@ function Pager({ title, page, total, onChange }: { title: string; page: number; 
   </div>;
 }
 
-function StudentDetail({ student, attempts, data, onClose, onExport }: {
-  student: ResultStudent; attempts: ResultAttempt[]; data: ClassResults; onClose: () => void; onExport: () => void;
+function StudentDetail({ student, attempts, data, range, onClose, onExport }: {
+  student: ResultStudent; attempts: ResultAttempt[]; data: ClassResults; range: { from: string; to: string }; onClose: () => void; onExport: () => void;
 }) {
   const words = wordResults(data.words, attempts).filter(row => row.attempts);
   const summary = studentResults([student], attempts)[0];
@@ -201,6 +203,8 @@ function StudentDetail({ student, attempts, data, onClose, onExport }: {
     <DialogHeader><DialogTitle>تفاصيل الطالب: {student.display_name}</DialogTitle><DialogDescription>نتائج الطالب خلال نفس الفترة المختارة للفصل{data.truncated ? '، ضمن المحاولات المعروضة فقط' : ''}.</DialogDescription></DialogHeader>
     <div className="results-kpis"><Metric title="المحاولات" value={String(summary.attempts)} description={`${summary.wordsPracticed} كلمة`} /><Metric title="الدقة" value={percentage(summary.accuracy)} description={`${summary.correct} إجابة صحيحة`} /><Metric title="وقت التدريب" value={formatDuration(summary.totalMs)} description={`آخر نشاط: ${dateLabel(summary.lastPractice)}`} /></div>
     <Button theme="staff" variant="outline" className="w-fit" onClick={onExport} disabled={!attempts.length}>تصدير نتائج الطالب CSV</Button>
+    <DifficultWordReviewButton key={student.id} studentId={student.id} archived={student.archived} />
+    <ParentReport student={student} attempts={attempts} words={data.words} className={data.class.name} range={range} truncated={data.truncated} />
     <h3 className="font-bold">تقدّم الكلمات</h3>
     <div className="results-table-scroll"><table className="results-table"><thead><tr><th>الكلمة</th><th>الدقة</th><th>المحاولات</th><th>الأخطاء</th><th>التلميحات</th></tr></thead><tbody>
       {words.map(row => <tr key={row.word.id}><th scope="row">{row.word.text}</th><td>{percentage(row.accuracy)}</td><td>{row.attempts}</td><td>{row.mistakes}</td><td>{row.hints}</td></tr>)}

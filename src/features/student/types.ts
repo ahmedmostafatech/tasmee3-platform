@@ -27,6 +27,7 @@ export interface Assignment {
 }
 export interface Attempt {
   id: string;
+  createdAt?: string;
   userId: string;
   wordId: string;
   assignmentId: string;
@@ -51,4 +52,6 @@ export interface StudentDashboard {
   attempts: SavedAttempt[];
   dueWordIds: string[];
   strictArabic: boolean;
+  difficultWords?: { assignment_id: string; word_id: string }[];
+  reviewRequests?: { assignment_id: string; word_ids: string[]; requested_at: string }[];
 }

@@ -5,7 +5,9 @@
 - In **Admin → Teachers**, enter a teacher's name, email and password. The account is ready to use immediately; no activation email or separate approval is sent.
 - For an existing teacher, **Password** lets the administrator set a password directly. A pending legacy account is activated; a suspended account stays suspended.
 - A teacher copies the class login link, adds students and prints their four-digit login numbers. Students open that link, choose their name and enter the number. They no longer type a class code or use picture passwords.
-- If a student loses the number, choose **رقم دخول جديد** beside their name. The new number replaces the old one without changing the student's progress. It is shown once, so print the card before closing it.
+- A teacher can reopen **Class → أكواد الدخول** to view and copy saved student numbers, print one card or print every available card. The class code is also visible in the class header. Viewing, copying and printing do not change login numbers.
+- If a student loses the number, check **أكواد الدخول** first. **رقم دخول جديد** explicitly replaces the old number without changing saved progress; the new number remains available for later printing.
+- Numbers created before migration `0009_recoverable_student_login_cards.sql` have only a bcrypt verifier. They stay unchanged and appear as unavailable until the student's next successful numeric login saves an encrypted copy, or the teacher explicitly resets the number. Picture-password credentials still require an explicit new numeric number.
 - Existing students with picture-password credentials need a new number once. Existing student accounts and progress stay in place.
 
 The account-status screenshot indicates a failed database lookup, not proof of a pending invitation. A pending legacy account is a separate condition. Migration `0006_direct_teacher_accounts.sql` activates older accounts when their email is confirmed; the administrator's direct password action also repairs a still-pending teacher account. Neither fixes a missing profile or missing database grants by itself.
@@ -32,6 +34,8 @@ After deployment, sign out and sign in again. Complete MFA once with a fresh aut
 Paste `/admin/teachers` directly into the address bar and refresh. The document request should return 200 and the SPA should render or redirect to login. A 404 needs the request URL and its Network Type; do not treat every 404 as an authentication error.
 
 ## Deploying the follow-up
+
+For the recoverable-code follow-up, see `docs/STUDENT-LOGIN-CARDS.md`. Apply migration `0009` before deploying `teacher-roster-create`, `student-auth` and the frontend. Preserve the existing `STUDENT_AUTH_PEPPER`; do not rotate it to enable display or printing.
 
 These changes are local until the frontend, migration and Edge Functions are deployed. No Edge Function or secret was added. The existing `admin-teacher-invite` endpoint now creates a confirmed active account directly.
 

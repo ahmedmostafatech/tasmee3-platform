@@ -4,6 +4,7 @@ import { useStudent } from '../StudentContext';
 import { avatarEmoji, mediaUrl } from '../api';
 import { practiceStreak, starsFor } from '@/features/play/engine';
 import { speak } from '@/features/play/audio';
+import { difficultWordsFor } from '@/features/practice/difficultWords';
 
 export function StudentHomePage() {
   const { dashboard, muted } = useStudent();
@@ -27,16 +28,26 @@ export function StudentHomePage() {
     </Link>}
     <section className="lesson-grid" aria-label="دروسي">
       {assignments.map(assignment => {
+        const difficult = difficultWordsFor(assignment, dashboard);
+        const requested = dashboard.reviewRequests?.some(request => request.assignment_id === assignment.id
+          && request.word_ids.some(id => difficult.some(word => word.id === id)));
         const latest = assignment.lesson.words.map(word => attempts.find(attempt => attempt.assignment_id === assignment.id && attempt.word_id === word.id));
         const stars = latest.length && latest.every(Boolean) ? starsFor(latest.filter(item => item !== undefined)) : 0;
-        return <Link key={assignment.id} to={`/student/play/${assignment.id}`} className="kid-card lesson-card">
+        return <article key={assignment.id} className="kid-card lesson-card">
+          <Link to={`/student/play/${assignment.id}`} className="flex w-full flex-col items-center gap-4">
           {mediaUrl(assignment.lesson.words[0]?.image_path)
             ? <img src={mediaUrl(assignment.lesson.words[0]?.image_path)} alt="صورة الدرس" className="mx-auto h-20 w-20 rounded-xl object-contain" referrerPolicy="no-referrer" />
             : <span className="lesson-emoji" aria-hidden="true">{assignment.lesson.words[0]?.emoji || '📚'}</span>}
           <h2>{assignment.lesson.title}</h2><p>{assignment.lesson.words.length} كلمة</p>
           <p aria-label={`${stars} نجوم من 3`}>{'⭐'.repeat(stars)}{'☆'.repeat(3 - stars)}</p>
           <span className="kid-button">يلا نلعب</span>
-        </Link>;
+          </Link>
+          {difficult.length > 0 && <>
+            {requested && <p>🌱 المعلّمة اختارت لك مراجعة الكلمات دي</p>}
+            <Link className="kid-button kid-quiet" to={`/student/play/${assignment.id}?difficult=1`}>إعادة تدريب الكلمات الصعبة</Link>
+            <p>{difficult.length} كلمة نراجعها سوا</p>
+          </>}
+        </article>;
       })}
     </section>
     {!assignments.length && <div className="kid-card"><span aria-hidden="true">🦉</span><h2>دروسك لسه بتتجهّز</h2><p>اسأل المعلّم عن أول درس ليك</p></div>}

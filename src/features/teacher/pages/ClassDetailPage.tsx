@@ -7,6 +7,8 @@ import { ClassItem, StudentItem } from '../types';
 import { ClassResultsPanel } from '@/features/results/TeacherResultsPage';
 import { provisionStudents, type StudentLoginCard } from '../rosterApi';
 import { ClassroomLivePanel } from '@/features/live/ClassroomLivePanel';
+import { StudentLoginCodesPanel } from '../components/StudentLoginCodesPanel';
+import { useStudentCardsPrinter } from '../components/useStudentCardsPrinter';
 
 export const ClassDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -23,10 +25,11 @@ export const ClassDetailPage: React.FC = () => {
   const [isAdding, setIsAdding] = useState(false);
   const [newlyCreatedStudents, setNewlyCreatedStudents] = useState<StudentLoginCard[]>([]);
   const [showPrintCards, setShowPrintCards] = useState(false);
+  const { printCards, printPortal } = useStudentCardsPrinter(id, classData?.name ?? '', classData?.code ?? '');
 
-  const loadData = async () => {
+  const loadData = async (showLoading = true) => {
     if (!id || !supabase) return;
-    setIsLoading(true);
+    if (showLoading) setIsLoading(true);
     try {
       const [classRes, studentsRes] = await Promise.all([
         supabase.from('classes').select('*').eq('id', id).single(),
@@ -35,6 +38,7 @@ export const ClassDetailPage: React.FC = () => {
 
       if (classRes.error) throw classRes.error;
       setClassData(classRes.data as ClassItem);
+      if (studentsRes.error) throw studentsRes.error;
       if (studentsRes.data) setStudents(studentsRes.data as StudentItem[]);
     } catch (err: unknown) {
       toast.error('خطأ في تحميل الفصل: ' + (err instanceof Error ? err.message : String(err)));
@@ -102,7 +106,7 @@ export const ClassDetailPage: React.FC = () => {
       setShowPrintCards(true);
       setIsAddOpen(false);
       setNamesText('');
-      loadData();
+      void loadData(false);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'فشل إضافة الطلاب');
     } finally {
@@ -110,7 +114,7 @@ export const ClassDetailPage: React.FC = () => {
     }
   };
 
-  const resetStudentPin = async (student: StudentItem) => {
+  const resetStudentPin = async (student: Pick<StudentItem, 'id' | 'display_name'>): Promise<StudentLoginCard[] | undefined> => {
     if (!classData || isAdding || !window.confirm(`إنشاء رقم دخول جديد للطالب ${student.display_name}؟ الرقم القديم هيتوقف.`)) return;
     setIsAdding(true);
     try {
@@ -118,7 +122,8 @@ export const ClassDetailPage: React.FC = () => {
       setNewlyCreatedStudents(cards);
       setShowPrintCards(true);
       toast.success('تم إنشاء رقم الدخول الجديد');
-      void loadData();
+      void loadData(false);
+      return cards;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'تعذّر تغيير رقم الدخول');
     } finally { setIsAdding(false); }
@@ -180,9 +185,18 @@ export const ClassDetailPage: React.FC = () => {
             <p className="text-xs text-slate-500 mt-1">
               تاريخ الإنشاء: {new Date(classData.created_at).toLocaleDateString('ar-EG')}
             </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+              <span>كود الفصل:</span><strong dir="ltr" className="rounded-lg bg-indigo-50 px-3 py-1 font-mono text-lg tracking-wider text-indigo-700">{classData.code}</strong>
+              <Button theme="staff" variant="ghost" type="button" aria-label="نسخ كود الفصل" onClick={() => {
+                void (async () => {
+                  try { await navigator.clipboard.writeText(classData.code); toast.success('تم نسخ كود الفصل'); }
+                  catch { window.prompt('انسخي كود الفصل', classData.code); }
+                })();
+              }}><Copy className="h-4 w-4" /></Button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button theme="staff" variant="outline" type="button" onClick={() => { void handleCopyStudentLink(); }}>
               <Copy className="w-4 h-4 me-1.5" />
               <span>نسخ رابط دخول الطلاب</span>
@@ -278,12 +292,13 @@ export const ClassDetailPage: React.FC = () => {
 
       {/* Tabs */}
       <Tabs defaultValue="students" className="w-full">
-        <TabsList theme="staff" className="class-report-hide">
+        <TabsList theme="staff" className="class-report-hide h-auto flex-wrap justify-start gap-1">
           <TabsTrigger theme="staff" value="students">
             قائمة الطلاب ({students.length})
           </TabsTrigger>
           <TabsTrigger theme="staff" value="results">النتائج</TabsTrigger>
           <TabsTrigger theme="staff" value="live">متابعة مباشرة</TabsTrigger>
+          <TabsTrigger theme="staff" value="codes">أكواد الدخول</TabsTrigger>
         </TabsList>
 
         <TabsContent value="students" className="mt-4">
@@ -349,6 +364,8 @@ export const ClassDetailPage: React.FC = () => {
         </TabsContent>
         <TabsContent value="results" className="mt-4"><ClassResultsPanel classId={classData.id} /></TabsContent>
         <TabsContent value="live" className="mt-4"><ClassroomLivePanel classId={classData.id} /></TabsContent>
+        <TabsContent value="codes" className="mt-4"><StudentLoginCodesPanel key={classData.id} classId={classData.id}
+          classCode={classData.code} className={classData.name} isResetting={isAdding} onReset={resetStudentPin} onPrint={printCards} /></TabsContent>
       </Tabs>
 
       {/* Printable Cards Modal */}
@@ -361,7 +378,7 @@ export const ClassDetailPage: React.FC = () => {
                 <Button
                   theme="staff"
                   variant="primary"
-                  onClick={() => window.print()}
+                  onClick={() => printCards(newlyCreatedStudents)}
                   className="print:hidden text-xs"
                 >
                   <Printer className="w-4 h-4 me-1.5" />
@@ -369,7 +386,7 @@ export const ClassDetailPage: React.FC = () => {
                 </Button>
               </DialogTitle>
               <DialogDescription>
-                اطبع الأرقام أو احفظها الآن؛ تظهر مرة واحدة فقط. لو رقم ضاع، اضغط «رقم دخول جديد» بجانب اسم الطالب.
+                اطبعي البطاقات للتوزيع. تقدري ترجعي للأرقام من تبويب «أكواد الدخول» من غير ما تغيّريها.
               </DialogDescription>
             </DialogHeader>
 
@@ -382,6 +399,7 @@ export const ClassDetailPage: React.FC = () => {
                 >
                   <h3 className="text-lg font-bold text-slate-800">{st.name}</h3>
                   <p className="text-xs text-slate-500 mb-3">الفصل: {classData.name}</p>
+                  <p className="text-xs text-slate-500 mb-3">كود الفصل: <b dir="ltr">{classData.code}</b></p>
                   <p className="text-xs text-slate-500 mb-3 break-all" dir="ltr">{window.location.origin}/student/login?classCode={classData.code}</p>
 
                   <div className="bg-white rounded-xl p-3 border border-amber-200 w-full">
@@ -394,6 +412,7 @@ export const ClassDetailPage: React.FC = () => {
           </DialogContent>
         </Dialog>
       )}
+      {printPortal}
     </div>
   );
 };

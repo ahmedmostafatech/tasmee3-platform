@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
 import { getAdminClient } from '../_shared/auth.ts';
 import { studentPassword } from '../_shared/student-password.ts';
+import { encryptStudentPin } from '../_shared/student-pin-vault.ts';
 import { getCorsHeaders, handleCors } from '../_shared/cors.ts';
 
 const codeSchema = z.string().regex(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
@@ -80,6 +81,16 @@ Deno.serve(async req => {
       actor_id:authId,actor_role:'system',action:'student_login',target_type:'student',target_id:studentId,
     });
     if (auditError) throw auditError;
+    if (/^\d{4}$/.test(secret)) {
+      // Preserve the verified original PIN. A failed optional legacy backfill
+      // must not reject an otherwise successful login or reset any credential.
+      try {
+        const ciphertext = await encryptStudentPin(studentId, secret, pepper);
+        await admin.rpc('backfill_student_login_card', {
+          p_student_id: studentId, p_auth_user_id: authId, p_pin: secret, p_pin_ciphertext: ciphertext,
+        });
+      } catch { /* The student can continue; a later successful login may retry. */ }
+    }
     return reply({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
   } catch {
     return reply({error:genericError},503);

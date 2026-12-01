@@ -9,6 +9,15 @@ function memoryStore(items: Attempt[]): AttemptStore {
     remove: async id => { pending.splice(pending.findIndex(attempt => attempt.id === id), 1); } };
 }
 describe('offline delivery', () => {
+  it('delivers chronological answers rather than UUID key order so latest-word results stay correct', async () => {
+    const older = { ...first, id: 'z-older', correct: false, mistakes: 1, createdAt: '2026-01-01T10:00:00Z' };
+    const newer = { ...first, id: 'a-newer', createdAt: '2026-01-01T10:01:00Z' };
+    const store = memoryStore([newer, older]);
+    const send = vi.fn().mockResolvedValue(undefined);
+    await syncAttempts(first.userId, send, store);
+    expect(send.mock.calls.map(([attempt]) => attempt.id)).toEqual(['z-older', 'a-newer']);
+  });
+
   it('keeps failed work and delivers it after reconnect with the same id', async () => {
     const store = memoryStore([first]);
     await expect(syncAttempts(first.userId, async () => { throw new Error('offline'); }, store)).rejects.toThrow('offline');
@@ -32,11 +41,28 @@ describe('offline delivery', () => {
     expect(await store.list()).toEqual([second]);
   });
   it('does not let one revoked assignment block other pending work', async () => {
-    const second = { ...first, id: 'delivery-two' };
+    const second = { ...first, id: 'delivery-two', assignmentId: 'another-assignment' };
     const store = memoryStore([first, second]);
     const send = vi.fn().mockRejectedValueOnce(new Error('assignment unavailable')).mockResolvedValueOnce(undefined);
     await expect(syncAttempts(first.userId, send, store)).rejects.toThrow('assignment unavailable');
     expect(await store.list()).toEqual([first]);
     expect(send).toHaveBeenCalledTimes(2);
+  });
+  it('holds later answers for a failed word while syncing other words, then retries in chronological order', async () => {
+    const older = { ...first, id: 'z-older', correct: false, mistakes: 1, createdAt: '2026-01-01T10:00:00Z' };
+    const newer = { ...first, id: 'a-newer', createdAt: '2026-01-01T10:01:00Z' };
+    const otherWord = { ...first, id: 'another-word', wordId: 'other-word', createdAt: '2026-01-01T10:02:00Z' };
+    const store = memoryStore([newer, otherWord, older]);
+    const delivered: Attempt[] = [];
+    const send = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation(async (attempt: Attempt) => {
+      delivered.push(attempt);
+    });
+    await expect(syncAttempts(first.userId, send, store)).rejects.toThrow('offline');
+    expect(send.mock.calls.map(([attempt]) => attempt.id)).toEqual(['z-older', 'another-word']);
+    expect(await store.list()).toEqual([newer, older]);
+    await expect(syncAttempts(first.userId, send, store)).resolves.toBe(2);
+    expect(delivered.filter(attempt => attempt.wordId === first.wordId).map(attempt => attempt.id)).toEqual(['z-older', 'a-newer']);
+    expect(delivered.at(-1)).toMatchObject({ correct: true, mistakes: 0 });
+    expect(await store.list()).toEqual([]);
   });
 });

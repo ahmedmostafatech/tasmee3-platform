@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
+import { decryptStudentPin } from '../_shared/student-pin-vault';
 
 const { admin, signIn } = vi.hoisted(() => ({
   admin: { rpc: vi.fn(), from: vi.fn(), auth: { admin: { updateUserById: vi.fn() } } },
@@ -57,6 +58,25 @@ describe('student-auth HTTP boundary', () => {
   it('accepts a four-digit PIN including a leading zero', async () => {
     expect((await handle(login({classCode:'ABC234',studentId,secret:'0123'}))).status).toBe(200);
     expect(admin.rpc).toHaveBeenCalledWith('verify_student_secret',{p_class_code:'ABC234',p_student_id:studentId,p_secret:'0123'});
+    const backfill = admin.rpc.mock.calls.find(([name]) => name === 'backfill_student_login_card')!;
+    expect(backfill[1]).toMatchObject({ p_student_id: studentId, p_auth_user_id: authId, p_pin: '0123' });
+    expect(await decryptStudentPin(studentId, backfill[1].p_pin_ciphertext, environment.STUDENT_AUTH_PEPPER)).toBe('0123');
+  });
+  it('does not try to recover a numeric PIN from a legacy picture password', async () => {
+    expect((await handle(login())).status).toBe(200);
+    expect(admin.rpc.mock.calls.some(([name]) => name === 'backfill_student_login_card')).toBe(false);
+  });
+  it.each(['returned', 'thrown'])('keeps a successful numeric login working when backfill fails with a %s error', async failure => {
+    admin.rpc.mockImplementation(async (name: string) => {
+      if (name === 'backfill_student_login_card') {
+        if (failure === 'thrown') throw new Error('private recovery failure');
+        return { data: null, error: { message: 'private recovery failure' } };
+      }
+      return { data: name === 'consume_student_auth_rate' ? true : authId, error: null };
+    });
+    const response = await handle(login({ classCode: 'ABC234', studentId, secret: '0123' }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ access_token: 'test-access', refresh_token: 'test-refresh' });
   });
   it('uses the same generic response for an incorrect, locked or unavailable student', async () => {
     admin.rpc.mockImplementation(async (name: string) => ({ data: name === 'consume_student_auth_rate' ? true : null, error: null }));
@@ -85,6 +105,7 @@ describe('student-auth HTTP boundary', () => {
   it('does not return teacher tokens if the auth mapping is inconsistent', async () => {
     signIn.mockResolvedValue({ data: { user: { app_metadata: { role: 'teacher' } }, session: { access_token: 'test-access' } }, error: null });
     expect((await handle(login())).status).toBe(401);
+    expect(admin.rpc.mock.calls.some(([name]) => name === 'backfill_student_login_card')).toBe(false);
   });
   it('rejects other origins and does not allow wildcard CORS', async () => {
     const response = await handle(new Request('https://edge.example', { headers: { origin: 'https://attacker.example' } }));

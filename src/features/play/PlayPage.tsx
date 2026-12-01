@@ -4,7 +4,7 @@ import { useAuth } from '@/features/auth';
 import { studentText } from '@/i18n/student';
 import { useStudent } from '../student/StudentContext';
 import { mediaUrl } from '../student/api';
-import type { Assignment, Attempt, Word } from '../student/types';
+import type { Assignment, Attempt, StudentDashboard, Word } from '../student/types';
 import { answerLetters, normalizeAnswer, shuffle, starsFor } from './engine';
 import { chime, playWord, speak, stopAudio } from './audio';
 import { LetterBoard } from './LetterBoard';
@@ -12,6 +12,7 @@ import { useMicrophone } from './useMicrophone';
 import { useMicrophonePolicy } from './useMicrophonePolicy';
 import { normalizePracticeSettings } from '@/features/practice/settings';
 import { useStudentProgress } from '@/features/live/useStudentProgress';
+import { difficultWordsFor, needsWordPractice } from '@/features/practice/difficultWords';
 
 export default function PlayPage() {
   const { assignmentId } = useParams();
@@ -19,13 +20,21 @@ export default function PlayPage() {
   const { dashboard } = useStudent();
   const assignment = dashboard?.assignments.find(item => item.id === assignmentId);
   if (!assignment || !dashboard) return <div className="kid-card"><p>الدرس مش موجود دلوقتي</p><Link className="kid-button" to="/student">دروسي</Link></div>;
-  const words = params.get('review') === '1'
-    ? assignment.lesson.words.filter(word => dashboard.dueWordIds.includes(word.id)) : assignment.lesson.words;
-  if (!words.length) return <div className="kid-card"><p>مفيش كلمات جاهزة للعب دلوقتي</p><Link className="kid-button" to="/student">دروسي</Link></div>;
-  return <PlaySession key={`${assignment.id}:${params.get('review')}`} assignment={assignment} words={words} strict={dashboard.strictArabic} />;
+  const kind = params.get('difficult') === '1' ? 'difficult' : params.get('review') === '1' ? 'due' : 'all';
+  return <PlaySelection key={`${assignment.id}:${kind}`} assignment={assignment} dashboard={dashboard} kind={kind} />;
 }
 
-function PlaySession({ assignment, words, strict }: { assignment: Assignment; words: Word[]; strict: boolean }) {
+function PlaySelection({ assignment, dashboard, kind }: { assignment: Assignment; dashboard: StudentDashboard; kind: 'difficult' | 'due' | 'all' }) {
+  // Keep this round intact when saving an answer updates the dashboard's review set.
+  const [words] = useState(() => kind === 'difficult' ? difficultWordsFor(assignment, dashboard)
+    : kind === 'due' ? assignment.lesson.words.filter(word => dashboard.dueWordIds.includes(word.id)) : assignment.lesson.words);
+  if (!words.length) return <div className="kid-card"><p>{kind === 'difficult' ? 'كلماتك تمام! مفيش كلمات صعبة محتاجة مراجعة دلوقتي 🌟' : 'مفيش كلمات جاهزة للعب دلوقتي'}</p><Link className="kid-button" to="/student">دروسي</Link></div>;
+  return <PlaySession assignment={assignment} initialWords={words} strict={dashboard.strictArabic} difficult={kind === 'difficult'} />;
+}
+
+function PlaySession({ assignment, initialWords, strict, difficult }: { assignment: Assignment; initialWords: Word[]; strict: boolean; difficult: boolean }) {
+  const [words, setWords] = useState(initialWords);
+  const [isDifficult, setIsDifficult] = useState(difficult);
   const [index, setIndex] = useState(0);
   const [results, setResults] = useState<Attempt[]>([]);
   const [round, setRound] = useState(0);
@@ -39,10 +48,21 @@ function PlaySession({ assignment, words, strict }: { assignment: Assignment; wo
       status, hintsUsed: progress.current.hintsUsed + (values?.hints ?? 0), mistakes: progress.current.mistakes + (values?.mistakes ?? 0), helpCounts: { ...progress.current.helpCounts } });
   };
   const done = index >= words.length;
-  const { pending, syncError, muted } = useStudent();
+  const { pending, syncError, muted, dashboard } = useStudent();
+  const difficultIds = new Set(dashboard ? difficultWordsFor(assignment, dashboard).map(word => word.id) : []);
+  for (const result of results) {
+    if (needsWordPractice(result)) difficultIds.add(result.wordId);
+    else difficultIds.delete(result.wordId);
+  }
+  const difficultWords = assignment.lesson.words.filter(word => !word.archived && difficultIds.has(word.id));
+  const restart = () => {
+    progress.current = { hintsUsed: 0, mistakes: 0, helpCounts: { letter_hint: 0, listen: 0, slow_listen: 0, microphone: 0 } };
+    setSessionId(crypto.randomUUID()); setResults([]); setIndex(0); setRound(value => value + 1);
+  };
   const t = studentText.ar;
   return <main>
     <h1 className="text-center">{assignment.lesson.title}</h1>
+    {isDifficult && <p className="text-center mb-4">🌱 نراجع الكلمات الصعبة سوا</p>}
     {!done ? <>
       <div className="play-progress" aria-label={`الكلمة ${index + 1} من ${words.length}`}>
         {words.map((word, position) => <span key={word.id} className="play-dot" data-complete={position < index}
@@ -62,10 +82,10 @@ function PlaySession({ assignment, words, strict }: { assignment: Assignment; wo
       <p role="status">{pending || syncError ? t.pending : t.saved}</p>
       {settings.allow_audio && <button className="kid-button kid-quiet" disabled={muted} onClick={() => { void speak(t.done).catch(() => undefined); }}>🔊 اسمعني</button>}
       <div className="play-controls">
-        <button className="kid-button" onClick={() => {
-          progress.current = { hintsUsed: 0, mistakes: 0, helpCounts: { letter_hint: 0, listen: 0, slow_listen: 0, microphone: 0 } };
-          setSessionId(crypto.randomUUID()); setResults([]); setIndex(0); setRound(value => value + 1);
-        }}>نلعب تاني</button>
+        {difficultWords.length > 0 && <button className="kid-button" onClick={() => {
+          setWords(difficultWords); setIsDifficult(true); restart();
+        }}>إعادة تدريب الكلمات الصعبة</button>}
+        <button className="kid-button" onClick={restart}>نلعب تاني</button>
         <Link className="kid-button kid-quiet" to="/student">دروسي</Link>
       </div>
     </section>}

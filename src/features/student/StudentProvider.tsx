@@ -6,6 +6,7 @@ import { StudentContext } from './StudentContext';
 import type { Attempt, StudentDashboard } from './types';
 import { stopAudio } from '../play/audio';
 import { watchStudentIdle } from './idle';
+import { withSavedAttempt } from '../practice/difficultWords';
 
 export function StudentProvider({ children }: { children: ReactNode }) {
   const { user, signOut } = useAuth();
@@ -27,11 +28,12 @@ export function StudentProvider({ children }: { children: ReactNode }) {
     try {
       const data = await getDashboard(userId);
       const queued = await attemptStore.list().catch(() => [] as Attempt[]);
-      const optimistic = queued.filter(attempt => attempt.userId === userId).map(attempt => ({
+      const optimistic = queued.filter(attempt => attempt.userId === userId)
+        .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')).map(attempt => ({
         assignment_id: attempt.assignmentId, word_id: attempt.wordId, correct: attempt.correct,
-        mistakes: attempt.mistakes, hints: attempt.hints, created_at: new Date().toISOString(),
+        mistakes: attempt.mistakes, hints: attempt.hints, created_at: attempt.createdAt ?? new Date().toISOString(),
       }));
-      if (alive.current) setDashboard({ ...data, attempts: [...optimistic, ...data.attempts] });
+      if (alive.current) setDashboard(optimistic.reduce(withSavedAttempt, data));
     } catch { if (alive.current) setError(true); }
     finally { if (alive.current) setLoading(false); }
   }, [userId]);
@@ -53,13 +55,12 @@ export function StudentProvider({ children }: { children: ReactNode }) {
 
   const save = async (attempt: Attempt) => {
     if (attempt.userId !== userId) throw new Error('Session changed');
-    await attemptStore.put(attempt);
+    const createdAt = attempt.createdAt ?? new Date().toISOString();
+    await attemptStore.put({ ...attempt, createdAt });
     setPending(count => count + 1);
-    setDashboard(current => current ? {
-      ...current, attempts: [{ assignment_id: attempt.assignmentId, word_id: attempt.wordId,
+    setDashboard(current => current ? withSavedAttempt(current, { assignment_id: attempt.assignmentId, word_id: attempt.wordId,
         correct: attempt.correct, mistakes: attempt.mistakes, hints: attempt.hints,
-        created_at: new Date().toISOString() }, ...current.attempts],
-    } : current);
+        created_at: createdAt }) : current);
     void sync();
   };
 

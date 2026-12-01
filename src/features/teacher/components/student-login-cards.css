@@ -1,0 +1,22 @@
+.student-login-print { display: none; }
+
+@media print {
+  @page student-login-cards { size: A4 portrait; margin: 12mm; }
+  body.printing-student-cards { background: white !important; color: #111827 !important; }
+  body.printing-student-cards > :not(.student-login-print) { display: none !important; }
+  body.printing-student-cards > .student-login-print {
+    display: block !important;
+    page: student-login-cards;
+    font-family: 'Cairo', sans-serif;
+    font-size: 10pt;
+  }
+  .student-login-print h1 { margin: 0 0 3mm; font-size: 16pt; font-weight: 700; }
+  .student-login-print-intro { margin-block-end: 6mm; }
+  .student-login-print-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5mm; }
+  .student-login-print-card { border: 1px dashed #64748b; border-radius: 3mm; padding: 5mm; text-align: center; break-inside: avoid; min-height: 62mm; }
+  .student-login-print-card h2 { font-size: 15pt; font-weight: 700; margin-block-end: 2mm; overflow-wrap: anywhere; }
+  .student-login-print-card p { margin-block: 1.5mm; }
+  .student-login-print-pin { display: block; font-family: monospace; font-size: 30pt; letter-spacing: 0.2em; margin-block: 3mm; }
+  .student-login-print-link { overflow-wrap: anywhere; font-size: 8pt; }
+  .student-login-print-instructions { font-size: 9pt; }
+}
