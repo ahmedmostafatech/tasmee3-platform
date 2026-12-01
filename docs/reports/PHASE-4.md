@@ -1,5 +1,5 @@
 # Phase 4 report - Teacher results and administration
-Date: 2026-12-01 | Branch: `main` | Phase 4 commit: `34e1b81`; the authentication simplification follow-up is uncommitted
+Date: 2026-12-01 | Branch: `main` | Phase 4: `34e1b81`; simplified login: `aedad3c`; diagnostic fixes below are uncommitted
 
 ## Summary (max 5 lines)
 Implemented class-level teacher results with date/student filters, practice analytics, student drill-down, CSV export and print layout.
@@ -21,9 +21,9 @@ Local type, lint, build, unit and browser checks pass; local pgTAP and real Supa
 ## Commands run and results (no secrets)
 - `corepack.cmd pnpm typecheck`: passed.
 - `corepack.cmd pnpm lint`: passed with zero warnings.
-- `corepack.cmd pnpm test`: passed, 96 tests across 13 files, including direct teacher creation/password reset and student PIN creation/reset boundaries.
+- `corepack.cmd pnpm test`: passed, 104 tests across 15 files, including direct teacher creation/password reset, diagnostic error mapping, MFA recovery messaging and student PIN boundaries.
 - `corepack.cmd pnpm build`: passed. The main JavaScript entry is about 610 kB uncompressed / 176 kB gzip. Vite reports its existing non-fatal warning for chunks above 500 kB uncompressed.
-- `corepack.cmd pnpm test:e2e --workers=1`: passed, 34 Chromium tests. The successful run used a local Vite server and `PLAYWRIGHT_EXTERNAL_SERVER=1`. Test data and Supabase responses are fixtures; no production records were accessed.
+- `corepack.cmd pnpm test:e2e --workers=1`: passed, 37 Chromium tests. The successful run used a local Vite server and `PLAYWRIGHT_EXTERNAL_SERVER=1`. Added rejected-TOTP recovery and non-MFA error regression coverage. Test data and Supabase responses are fixtures; no production records were accessed.
 - `docker info`: Docker client is installed, but the Docker Engine pipe is inaccessible. `supabase` and `deno` are not installed on PATH, so local migration/pgTAP tests were not run.
 - No remote migration, Edge deployment, secret update or production-data operation was attempted.
 
@@ -34,6 +34,9 @@ Local type, lint, build, unit and browser checks pass; local pgTAP and real Supa
 - Added migration `0006_direct_teacher_accounts.sql` to activate older teachers when their email is confirmed, with `supabase/tests/0006_direct_teacher_accounts_test.sql` for the account behavior. The pgTAP file is present but has not been executed.
 
 ## Database and Edge changes
+- Added `0007_edge_service_permissions.sql` and a pgTAP suite for explicit service schema/table/audit-sequence privileges. Existing default grants were previously assumed. Remote privilege state is unknown; this migration does not change client grants or RLS policies, and does not repair missing profiles.
+- Added `supabase/diagnostics/auth-readiness.sql` with read-only aggregate schema, service-grant and staff-profile checks. Updated Edge helpers return specific safe error codes; the frontend no longer identifies every 403 as an MFA failure. Full SQL messages and credentials are not returned or logged.
+- Enabled TOTP in local Supabase configuration and added explicit post-verification AAL checking. Remote MFA settings still require verification. Adjusted the Vercel SPA fallback for clean URLs; deployed direct-navigation behavior remains unverified because public HTTP probes from this workspace could not connect.
 - Added `supabase/migrations/0005_phase4_results_admin.sql`. It adds MFA/active-account authorization, class-results and administrator read/mutation RPCs, audit/rate-limit helpers, tighter staff/storage RLS, initial administrator settings and family-template provisioning, plus archived-attempt retention cleanup.
 - Added `supabase/tests/0005_phase4_results_admin_test.sql`. It covers administrator AAL/role enforcement, teacher result ownership and aggregation, administrative read/mutation behavior, audit and permissions. It is not yet recorded as executed.
 - Added `supabase/migrations/0006_direct_teacher_accounts.sql` and `supabase/tests/0006_direct_teacher_accounts_test.sql` for legacy teacher account activation. Neither SQL test suite has been run in this workspace.
@@ -57,7 +60,7 @@ Local type, lint, build, unit and browser checks pass; local pgTAP and real Supa
    corepack.cmd pnpm dlx supabase migration up --local
    corepack.cmd pnpm dlx supabase test db
    ```
-   Confirm migrations `0004_student_play.sql`, `0005_phase4_results_admin.sql` and `0006_direct_teacher_accounts.sql` are applied in order. Do not reset a remote database.
+   Confirm migrations `0004` through `0007` are applied in order. Do not reset a remote database.
 2. After local SQL tests pass and the linked project is confirmed as staging, push pending migrations and deploy the updated handlers:
    ```powershell
    corepack.cmd pnpm dlx supabase db push
@@ -71,4 +74,4 @@ Local type, lint, build, unit and browser checks pass; local pgTAP and real Supa
 4. In staging, verify administrator MFA gates, direct teacher account/password setup, teacher class ownership/results, CORS allow/deny behavior, class-link student login, PIN reset and saved-progress continuity with test accounts.
 
 ## Ready for next phase? (yes / blocked by ...)
-Phase 4 implementation is committed. The follow-up authentication simplification and report updates are uncommitted on `main`. Backend acceptance remains blocked by local pgTAP execution and real Supabase staging migration/Edge verification.
+Phase 4 and simplified authentication are committed. The diagnostic follow-up and explicit service grants are uncommitted on `main`. Backend acceptance remains blocked by local pgTAP execution and real Supabase staging migration/Edge verification. Screenshots establish failing requests but not the remote database error code; run the read-only diagnostic before claiming a definitive production root cause.

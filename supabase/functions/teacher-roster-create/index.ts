@@ -3,6 +3,7 @@ import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
 import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { getAdminClient, logAudit, verifyAdmin } from '../_shared/auth.ts';
 import { studentPassword } from '../_shared/student-password.ts';
+import { profileLookupFailure } from '../_shared/errors.ts';
 
 const AVATAR_PALETTE = ['bear', 'cat', 'fox', 'lion', 'panda', 'rabbit', 'koala', 'owl'];
 
@@ -51,7 +52,8 @@ serve(async (req) => {
     }
     if (user.app_metadata.role === 'super_admin') await verifyAdmin(req);
     const { data: profile, error: profileError } = await supabase.from('profiles').select('status').eq('id', user.id).single();
-    if (profileError) return reply('مش قادرين نتحقق من حالة الحساب. جرّب تاني', 'profile_unavailable', 503);
+    if (profileError) throw profileLookupFailure(profileError);
+    if (!profile) return reply('سجل الحساب مش موجود. اطلب من مسؤول المنصة مراجعته', 'profile_missing', 403);
     if (profile?.status !== 'active') {
       return profile?.status === 'pending'
         ? reply('اطلب من مسؤول المنصة تعيين كلمة مرور لحسابك من صفحة المعلّمين، وبعدها سجّل الدخول تاني', 'staff_approval_required', 403)

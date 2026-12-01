@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/features/auth';
 import { Button, Card, Input } from '@/components/ui';
+import { mfaErrorMessage } from '../mfaErrors';
 
 interface Enrollment { factorId: string; qrCode: string; secret: string }
 
@@ -52,13 +53,16 @@ export function AdminMfaGate({ children }: { children: ReactNode }) {
   };
   const verify = async (event: FormEvent) => {
     event.preventDefault();
-    if (!supabase || !factorId) return;
+    if (!supabase || !factorId || busy) return;
     setBusy(true); setError('');
     try {
       const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
       if (verifyError) throw verifyError;
+      const { data, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (assuranceError) throw assuranceError;
+      if (data.currentLevel !== 'aal2') throw new Error('Session assurance was not upgraded');
       setCode(''); setEnrollment(null); setLevel('aal2');
-    } catch { setError('رمز التحقق غير صحيح أو انتهت صلاحيته. أدخل الرمز الحالي من تطبيق المصادقة.'); }
+    } catch (reason) { setCode(''); setError(mfaErrorMessage(reason)); }
     finally { setBusy(false); }
   };
   if (level === 'aal2') return <>{children}</>;
@@ -76,7 +80,8 @@ export function AdminMfaGate({ children }: { children: ReactNode }) {
         {factorId && <form className="space-y-3" onSubmit={event => { void verify(event); }}>
           <label className="block" htmlFor="admin-totp">رمز تطبيق المصادقة</label>
           <Input id="admin-totp" theme="staff" dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={code}
-            onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} pattern="[0-9]{6}" required maxLength={6} />
+            onChange={event => setCode(event.target.value.replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+              .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776)).replace(/\D/g, '').slice(0, 6))} pattern="[0-9]{6}" required maxLength={6} disabled={busy} />
           <Button theme="staff" disabled={busy || code.length !== 6}>{busy ? 'جاري التحقق…' : 'تأكيد ودخول الإدارة'}</Button>
         </form>}
       </>}

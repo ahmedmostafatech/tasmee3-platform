@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import type { AdminSection } from './types';
+import { edgeErrorMessage } from '@/lib/edgeErrors';
 
 export class AdminRequestError extends Error {
   constructor(message: string, public readonly forbidden = false) { super(message); }
@@ -29,16 +30,11 @@ export async function adminEdge(name: 'admin-user-manage' | 'admin-teacher-invit
   if (!supabase) throw new AdminRequestError('خدمة البيانات غير مهيأة');
   const { error } = await supabase.functions.invoke(name, { body });
   if (error) {
-    let message = 'تعذّر تنفيذ العملية. تحقق من الاتصال وحاول تاني.';
-    if (error.context instanceof Response) {
-      const status = error.context.status;
-      message = status === 401 ? 'جلسة الدخول انتهت. سجّل الدخول تاني.'
-        : status === 403 ? 'أكد تسجيل الدخول بخطوتين ثم حاول تاني.'
-        : status === 400 && name === 'admin-teacher-invite' ? 'راجع البيانات. ممكن الإيميل يكون مستخدم بالفعل أو كلمة المرور غير مقبولة.'
-        : status === 400 ? 'راجع البيانات وكلمة المرور ثم حاول تاني.'
-        : status === 409 ? 'الحساب مرتبط بطلاب. احذف بيانات طلابه أولًا أو استخدم الإيقاف.'
-        : status === 429 ? 'استنى دقيقة وحاول تاني.' : message;
-    }
-    throw new AdminRequestError(message);
+    const status = error.context instanceof Response ? error.context.status : undefined;
+    const fallback = status === 400 && name === 'admin-teacher-invite' ? 'راجع البيانات. ممكن الإيميل يكون مستخدم بالفعل أو كلمة المرور غير مقبولة.'
+      : status === 400 ? 'راجع البيانات وكلمة المرور ثم حاول تاني.'
+      : status === 409 ? 'الحساب مرتبط بطلاب. احذف بيانات طلابه أولًا أو استخدم الإيقاف.'
+      : 'تعذّر تنفيذ العملية. تحقق من الاتصال وحاول تاني.';
+    throw new AdminRequestError(await edgeErrorMessage(error, fallback));
   }
 }

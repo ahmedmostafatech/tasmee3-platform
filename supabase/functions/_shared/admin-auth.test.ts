@@ -61,4 +61,15 @@ describe('verified administrative MFA boundary',()=>{
     client.rpc.mockResolvedValue({data:false,error:null});
     await expect(verifyAdmin(request())).rejects.toMatchObject({status:429});
   });
+  it('separates a profile database failure from an MFA denial and hides SQL details',async()=>{
+    const log=vi.spyOn(console,'error').mockImplementation(()=>{});
+    chain.single.mockResolvedValue({data:null,error:{code:'42501',message:'private SQL details'}});
+    let response:Response | undefined;
+    try { await verifyAdmin(request()); } catch(error) { response=error as Response; }
+    expect(response?.status).toBe(503);
+    expect(await response!.json()).toEqual({code:'profile_unavailable',database_code:'42501',error:expect.any(String)});
+    expect(log).toHaveBeenCalledWith(JSON.stringify({event:'staff_profile_lookup_failed',database_code:'42501'}));
+    expect(client.rpc).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
 });

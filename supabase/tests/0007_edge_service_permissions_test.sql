@@ -1,0 +1,12 @@
+begin;
+select plan(8);
+select ok(has_schema_privilege('service_role','public','USAGE'),'Edge service can access public schema');
+select ok((select bool_and(has_table_privilege('service_role','public.profiles',privilege)) from unnest(array['SELECT','INSERT','UPDATE']) p(privilege)),'Edge service can provision and inspect profiles');
+select ok(has_table_privilege('service_role','public.classes','SELECT'),'Edge service can verify class ownership');
+select ok(has_table_privilege('service_role','public.feature_flags','SELECT'),'Edge service can read platform flags');
+select ok((select bool_and(has_table_privilege('service_role','public.students',privilege)) from unnest(array['SELECT','INSERT','UPDATE','DELETE']) p(privilege)),'Edge service can provision and reset students');
+select ok(has_table_privilege('service_role','public.audit_log','INSERT'),'Edge service can append audit records');
+select ok(has_sequence_privilege('service_role','public.audit_log_id_seq','USAGE'),'Edge service can allocate audit IDs');
+select ok(not has_table_privilege('anon','public.profiles','SELECT'),'anonymous profile access remains forbidden');
+select * from finish();
+rollback;

@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import { failure, profileLookupFailure } from './errors.ts';
 
 export function getAdminClient() {
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
@@ -19,10 +20,7 @@ export function getAdminClient() {
 export async function verifyAdmin(req: Request) {
   const authHeader = req.headers.get('Authorization');
   if (!authHeader || !/^Bearer [A-Za-z0-9_.-]+$/.test(authHeader) || authHeader.length > 8192) {
-    throw new Response(
-      JSON.stringify({ error: 'Missing Authorization header' }),
-      { status: 401, headers: { 'Content-Type': 'application/json' } }
-    );
+    throw failure('session_required', 'Missing Authorization header', 401);
   }
 
   const token = authHeader.replace('Bearer ', '');
@@ -30,18 +28,12 @@ export async function verifyAdmin(req: Request) {
   const { data: { user }, error } = await supabase.auth.getUser(token);
 
   if (error || !user) {
-    throw new Response(
-      JSON.stringify({ error: 'Invalid or expired token' }),
-      { status: 401, headers: { 'Content-Type': 'application/json' } }
-    );
+    throw failure('session_required', 'Invalid or expired token', 401);
   }
 
   const role = user.app_metadata?.role;
   if (role !== 'super_admin') {
-    throw new Response(
-      JSON.stringify({ error: 'Forbidden: Super Admin role required' }),
-      { status: 403, headers: { 'Content-Type': 'application/json' } }
-    );
+    throw failure('admin_role_required', 'Super Admin role required', 403);
   }
 
   // Auth has verified this exact token before its signed AAL claim is inspected.
@@ -49,18 +41,18 @@ export async function verifyAdmin(req: Request) {
   try {
     const encoded = token.split('.')[1];
     claims = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')));
-  } catch { throw new Response(JSON.stringify({ error: 'Invalid session' }), { status: 401 }); }
-  if (claims.sub !== user.id || claims.aal !== 'aal2') {
-    throw new Response(JSON.stringify({ error: 'MFA_REQUIRED' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
-  }
+  } catch { throw failure('session_required', 'Invalid session', 401); }
+  if (claims.sub !== user.id) throw failure('session_mismatch', 'Session identity mismatch', 403);
+  if (claims.aal !== 'aal2') throw failure('mfa_required', 'MFA_REQUIRED', 403);
   const { data: profile, error: profileError } = await supabase.from('profiles')
     .select('role,status').eq('id', user.id).single();
-  if (profileError || profile?.role !== 'super_admin' || profile?.status !== 'active') {
-    throw new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
-  }
+  if (profileError) throw profileLookupFailure(profileError);
+  if (!profile) throw failure('profile_missing', 'Staff profile is missing', 403);
+  if (profile.role !== 'super_admin') throw failure('profile_role_mismatch', 'Staff profile role does not match Auth', 403);
+  if (profile.status !== 'active') throw failure('staff_inactive', 'Staff account is inactive', 403);
   const { data: allowed, error: rateError } = await supabase.rpc('consume_admin_rate', { p_actor_id: user.id });
-  if (rateError) throw new Response(JSON.stringify({ error: 'Service unavailable' }), { status: 503 });
-  if (!allowed) throw new Response(JSON.stringify({ error: 'Please wait before trying again' }), { status: 429 });
+  if (rateError) throw failure('rate_limit_unavailable', 'Administrative database setup is unavailable', 503);
+  if (!allowed) throw failure('rate_limited', 'Please wait before trying again', 429);
   return { user, supabase };
 }
 

@@ -30,6 +30,48 @@ test('aal1 administrator cannot fetch admin data until TOTP verification succeed
   await expect.poll(() => reads.some(request => request.p_section === 'overview')).toBe(true);
 });
 
+test('a rejected TOTP code leaves the admin gate closed and a fresh code can recover', async ({page}) => {
+  const {reads} = await adminFixture(page,'super_admin','aal1');
+  let rejected = false;
+  await page.route('**/auth/v1/factors/*/verify',async route => {
+    if (!rejected && route.request().method() === 'POST') {
+      rejected = true;
+      await route.fulfill({status:422,json:{code:'mfa_verification_failed',msg:'Invalid TOTP code'},headers:{'access-control-allow-origin':'*'}});
+    } else await route.fallback();
+  });
+  await loginAdminFixture(page);
+  await page.getByLabel('رمز تطبيق المصادقة',{exact:true}).fill('111111');
+  await page.getByRole('button',{name:'تأكيد ودخول الإدارة',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('انتظر رمزًا جديدًا');
+  expect(reads).toHaveLength(0);
+  await expect(page.getByLabel('رمز تطبيق المصادقة',{exact:true})).toHaveValue('');
+  await page.getByLabel('رمز تطبيق المصادقة',{exact:true}).fill('123456');
+  await page.getByRole('button',{name:'تأكيد ودخول الإدارة',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'نظرة عامة',exact:true})).toBeVisible();
+});
+
+for (const scenario of [
+  {code:'admin_role_required',status:403,text:'الحساب مش مسؤول منصة'},
+  {code:'profile_unavailable',status:503,text:'تعذّر قراءة سجل الحساب'},
+]) test(`teacher creation diagnoses ${scenario.code} without mislabeling it as MFA`,async ({page}) => {
+  await openVerifiedAdmin(page,'/admin/teachers');
+  await page.route('**/functions/v1/admin-teacher-invite',async route => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}});return;
+    }
+    await route.fulfill({status:scenario.status,json:{code:scenario.code,error:'private internal detail'},headers:{'access-control-allow-origin':'*'}});
+  });
+  await page.getByRole('button',{name:'إضافة معلّم',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByLabel('اسم المعلّم',{exact:true}).fill('حساب اختبار');
+  await dialog.getByLabel('البريد الإلكتروني',{exact:true}).fill('test-teacher@example.invalid');
+  await dialog.getByLabel('كلمة المرور (10 أحرف على الأقل)',{exact:true}).fill('test-only-password');
+  await dialog.getByRole('button',{name:'إنشاء الحساب',exact:true}).click();
+  await expect(dialog.getByRole('alert')).toContainText(scenario.text);
+  await expect(dialog.getByRole('alert')).not.toContainText('private internal detail');
+  await expect(dialog.getByRole('alert')).not.toContainText('أكد تسجيل الدخول بخطوتين');
+});
+
 for (const role of ['student', 'teacher'] as const) {
   test(`${role} is rejected from every administrator route before admin reads`, async ({ page }) => {
     const { reads } = await adminFixture(page, role);
