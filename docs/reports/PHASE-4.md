@@ -1,12 +1,13 @@
 # Phase 4 report - Teacher results and administration
-Date: 2026-12-01 | Branch: `phase/4-results-admin` | Base commit: `65161cc` (Phase 3); Phase 4 changes are uncommitted
+Date: 2026-12-01 | Branch: `main` | Phase 4 commit: `34e1b81`; the authentication simplification follow-up is uncommitted
 
 ## Summary (max 5 lines)
 Implemented class-level teacher results with date/student filters, practice analytics, student drill-down, CSV export and print layout.
 Added an administrator portal for overview, teachers, classes, students, content, words, audit, settings and system health.
 Administrative reads and mutations are guarded by an active super-admin account and verified MFA (AAL2); mutations are rate-limited and audited.
-Added migration `0005_phase4_results_admin.sql` and pgTAP coverage; the new local UI and HTTP tests pass.
-Database migration tests and real Supabase staging verification remain pending because the local Docker engine is unavailable.
+Added migrations `0005_phase4_results_admin.sql` and `0006_direct_teacher_accounts.sql`, with pgTAP coverage.
+Simplified teacher accounts to direct email/password setup and student login to a shared class link, name and four-digit PIN.
+Local type, lint, build, unit and browser checks pass; local pgTAP and real Supabase staging verification remain pending.
 
 ## Done vs plan
 | Task | Status (done / partial / not done) | Notes |
@@ -20,17 +21,24 @@ Database migration tests and real Supabase staging verification remain pending b
 ## Commands run and results (no secrets)
 - `corepack.cmd pnpm typecheck`: passed.
 - `corepack.cmd pnpm lint`: passed with zero warnings.
-- `corepack.cmd pnpm test`: passed, 90 tests across 13 files. This includes new results analytics/API tests and administrator, authorization and Edge handler tests.
-- `corepack.cmd pnpm build`: passed. The main JavaScript entry is 609.88 kB uncompressed / 175.69 kB gzip. Vite reports its existing non-fatal warning for chunks above 500 kB uncompressed.
-- `corepack.cmd pnpm test:e2e --workers=1`: passed, 30 Chromium tests. The configured port was already serving the project, so the successful run used `PLAYWRIGHT_EXTERNAL_SERVER=1` against that Vite server. Test data and Supabase responses are fixtures; no production records were accessed.
+- `corepack.cmd pnpm test`: passed, 96 tests across 13 files, including direct teacher creation/password reset and student PIN creation/reset boundaries.
+- `corepack.cmd pnpm build`: passed. The main JavaScript entry is about 610 kB uncompressed / 176 kB gzip. Vite reports its existing non-fatal warning for chunks above 500 kB uncompressed.
+- `corepack.cmd pnpm test:e2e --workers=1`: passed, 34 Chromium tests. The successful run used a local Vite server and `PLAYWRIGHT_EXTERNAL_SERVER=1`. Test data and Supabase responses are fixtures; no production records were accessed.
 - `docker info`: Docker client is installed, but the Docker Engine pipe is inaccessible. `supabase` and `deno` are not installed on PATH, so local migration/pgTAP tests were not run.
 - No remote migration, Edge deployment, secret update or production-data operation was attempted.
+
+## Follow-up: simpler authentication (2026-12-01)
+- Admin teacher creation now accepts name, email and a password, creates a confirmed active teacher, and sends no activation email. Manual approval and invitation-resend actions are removed from the admin page. Admins can set passwords directly; pending legacy teachers are activated, while suspended accounts stay suspended.
+- Students now open a teacher-shared class link, choose their name and avatar label, then enter a four-digit PIN. Teachers can replace a student's old picture password with a new PIN without changing the student's ID or saved progress.
+- `teacher-roster-create` returns login cards with `Cache-Control: no-store`. Added reset-PIN authorization and hashing tests, direct teacher Auth tests, student login journey tests, and screenshots at `auth-simple-teacher-account.png`, `auth-simple-student-cards.png` and `auth-simple-student-login.png`.
+- Added migration `0006_direct_teacher_accounts.sql` to activate older teachers when their email is confirmed, with `supabase/tests/0006_direct_teacher_accounts_test.sql` for the account behavior. The pgTAP file is present but has not been executed.
 
 ## Database and Edge changes
 - Added `supabase/migrations/0005_phase4_results_admin.sql`. It adds MFA/active-account authorization, class-results and administrator read/mutation RPCs, audit/rate-limit helpers, tighter staff/storage RLS, initial administrator settings and family-template provisioning, plus archived-attempt retention cleanup.
 - Added `supabase/tests/0005_phase4_results_admin_test.sql`. It covers administrator AAL/role enforcement, teacher result ownership and aggregation, administrative read/mutation behavior, audit and permissions. It is not yet recorded as executed.
+- Added `supabase/migrations/0006_direct_teacher_accounts.sql` and `supabase/tests/0006_direct_teacher_accounts_test.sql` for legacy teacher account activation. Neither SQL test suite has been run in this workspace.
 - No new Edge Function was added. Existing handlers changed and must be redeployed together with their shared auth/CORS code: `admin-teacher-invite`, `admin-user-manage`, `teacher-roster-create` and `student-auth`.
-- No new Supabase secret was introduced. The handlers continue to use platform-provided `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; student auth and roster creation continue to require the existing `STUDENT_AUTH_PEPPER`. `APP_ORIGIN` is also consumed for the canonical CORS allowlist and invite redirects. Keep its existing value set to the exact deployed application origin; do not rotate the pepper.
+- No new Supabase secret was introduced. The handlers continue to use platform-provided `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; student auth and roster creation continue to require the existing `STUDENT_AUTH_PEPPER`. `APP_ORIGIN` is also consumed for the canonical CORS allowlist. Keep it set to the exact deployed application origin and do not rotate the pepper.
 
 ## Security and evidence
 - [x] Admin RPCs and Edge endpoints reject non-admin, inactive or non-AAL2 sessions; HTTP tests cover unauthorized student/teacher access and MFA gating.
@@ -39,6 +47,7 @@ Database migration tests and real Supabase staging verification remain pending b
 - [x] CSV export protects spreadsheet-formula-like student names; the browser test checks a value beginning with `=`.
 - [ ] Run the SQL/pgTAP suite locally and verify the migration and Edge functions against Supabase staging.
 - Screenshots are in `docs/reports/img/`: administrator sections and MFA gate, plus teacher results desktop, mobile and student detail.
+- Authentication follow-up screenshots are in `docs/reports/img/auth-simple-*.png`.
 - Browser tests use mocked Auth/PostgREST responses and exercise the actual React routes. They are not proof of database policy behavior or a deployed Edge integration.
 
 ## Human actions needed before Supabase deployment
@@ -48,7 +57,7 @@ Database migration tests and real Supabase staging verification remain pending b
    corepack.cmd pnpm dlx supabase migration up --local
    corepack.cmd pnpm dlx supabase test db
    ```
-   Confirm Phase 3 migration `0004_student_play.sql` is included/applied before `0005_phase4_results_admin.sql`. Do not reset a remote database.
+   Confirm migrations `0004_student_play.sql`, `0005_phase4_results_admin.sql` and `0006_direct_teacher_accounts.sql` are applied in order. Do not reset a remote database.
 2. After local SQL tests pass and the linked project is confirmed as staging, push pending migrations and deploy the updated handlers:
    ```powershell
    corepack.cmd pnpm dlx supabase db push
@@ -58,8 +67,8 @@ Database migration tests and real Supabase staging verification remain pending b
    corepack.cmd pnpm dlx supabase functions deploy student-auth --no-verify-jwt
    ```
    Keep gateway JWT verification enabled for staff functions. `student-auth` is intentionally public at the gateway and validates requests itself.
-3. Verify `APP_ORIGIN` matches the exact frontend origin and preserve the existing `STUDENT_AUTH_PEPPER` value. Phase 4 adds no new secret to upload.
-4. In staging, verify administrator MFA gates, audited changes, teacher class ownership/results, CORS allow/deny behavior, roster login and migration behavior with test accounts.
+3. Deploy the updated frontend. Verify `APP_ORIGIN` matches the exact frontend origin and preserve the existing `STUDENT_AUTH_PEPPER` value. No new secret needs uploading.
+4. In staging, verify administrator MFA gates, direct teacher account/password setup, teacher class ownership/results, CORS allow/deny behavior, class-link student login, PIN reset and saved-progress continuity with test accounts.
 
 ## Ready for next phase? (yes / blocked by ...)
-Implementation and frontend acceptance checks are complete. Backend acceptance is blocked by local pgTAP execution and real Supabase staging migration/Edge verification. All Phase 4 code and the report remain uncommitted on `phase/4-results-admin`.
+Phase 4 implementation is committed. The follow-up authentication simplification and report updates are uncommitted on `main`. Backend acceptance remains blocked by local pgTAP execution and real Supabase staging migration/Edge verification.

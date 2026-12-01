@@ -1,85 +1,108 @@
-import { useRef, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Volume2 } from 'lucide-react';
 import { useAuth } from '@/features/auth';
 import { supabase } from '@/lib/supabase';
 import { studentText } from '@/i18n/student';
-import { avatarEmoji, picturePalette, studentAuth, type RosterStudent } from '../api';
+import { avatarLabel, studentAuth, type RosterStudent } from '../api';
 import { speak } from '@/features/play/audio';
+
+const validClassCode = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/;
 
 export function StudentLoginPage() {
   const { user, role } = useAuth();
   const navigate = useNavigate();
-  const [classCode, setClassCode] = useState('');
+  const [searchParams] = useSearchParams();
+  const [savedClass] = useState(() => {
+    try { return localStorage.getItem('tasmee3-class-link') ?? ''; } catch { return ''; }
+  });
+  const classCode = (searchParams.get('classCode') ?? savedClass).toUpperCase();
   const [roster, setRoster] = useState<RosterStudent[] | null>(null);
   const [student, setStudent] = useState<RosterStudent | null>(null);
-  const [pictures, setPictures] = useState<string[]>([]);
-  const [error, setError] = useState(false);
+  const [secret, setSecret] = useState('');
+  const [error, setError] = useState('');
+  const [loadingRoster, setLoadingRoster] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState(0);
   const inFlight = useRef(false);
   const t = studentText.ar;
-  const instruction = student ? t.password : roster ? t.chooseStudent : t.classCode;
+  const instruction = student ? t.pin : roster ? t.chooseStudent : t.openClass;
+
+  useEffect(() => {
+    if (!validClassCode.test(classCode)) return;
+    let cancelled = false;
+    setRoster(null); setStudent(null); setSecret('');
+    setLoadingRoster(true);
+    setError('');
+    try { localStorage.setItem('tasmee3-class-link', classCode); } catch { /* Public class link only. */ }
+    studentAuth<{ students: RosterStudent[] }>(classCode)
+      .then(result => {
+        if (cancelled) return;
+        if (!result.students.length) setError('الفصل مش متاح دلوقتي. اطلب رابط الفصل من المدرّس.');
+        else setRoster(result.students);
+      })
+      .catch(() => { if (!cancelled) setError('مش قادرين نفتح الفصل. راجع الاتصال وحاول تاني.'); })
+      .finally(() => { if (!cancelled) setLoadingRoster(false); });
+    return () => { cancelled = true; };
+  }, [classCode, retry]);
+
   if (user && role === 'student') return <Navigate to="/student" replace />;
 
-  const findClass = async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true); setError(false);
-    try {
-      const result = await studentAuth<{ students: RosterStudent[] }>(classCode);
-      if (!result.students.length) { setError(true); return; }
-      setRoster(result.students);
-    } catch { setError(true); }
-    finally { setBusy(false); inFlight.current = false; }
-  };
-  const choosePicture = async (picture: string) => {
-    if (inFlight.current || !student) return;
-    const next = [...pictures, picture];
-    setPictures(next); setError(false);
-    if (next.length !== 3) return;
+  const signIn = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (inFlight.current || !student || !/^\d{4}$/.test(secret)) return;
     inFlight.current = true;
     setBusy(true);
+    setError('');
     try {
       const tokens = await studentAuth<{ access_token: string; refresh_token: string }>(classCode, {
-        studentId: student.id, secret: next.join(''),
+        studentId: student.id, secret: secret.trim(),
       });
       const { error: authError } = await supabase!.auth.setSession(tokens);
       if (authError) throw authError;
-      // Expired idle markers belong to the previous visit, not the new session.
       const { data: { session } } = await supabase!.auth.getSession();
       try { sessionStorage.setItem(`tasmee3-activity:${session!.user.id}`, String(Date.now())); } catch { /* Memory fallback. */ }
       navigate('/student', { replace: true });
-    } catch { setError(true); setPictures([]); }
-    finally { setBusy(false); inFlight.current = false; }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t.error);
+      setSecret('');
+    } finally {
+      setBusy(false);
+      inFlight.current = false;
+    }
   };
+
   return <main className="student-login">
     <Link className="kid-button kid-quiet" to="/">الرئيسية</Link>
-    <div className="student-mascot" aria-hidden="true">🦉</div>
     <h1>{instruction}</h1>
-    <button className="kid-button kid-quiet" aria-label="اسمع التعليمات" onClick={() => speak(instruction)}>🔊 اسمعني</button>
-    {!roster ? <form onSubmit={event => { event.preventDefault(); void findClass(); }} className="kid-card">
-      <label htmlFor="class-code">كود الفصل</label>
-      <input id="class-code" className="class-code" value={classCode} dir="ltr" autoCapitalize="characters"
-        autoComplete="off" spellCheck={false} maxLength={6} pattern="[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}"
-        onChange={event => setClassCode(event.target.value.toUpperCase().replace(/[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, ''))} required />
-      <button className="kid-button" disabled={classCode.length !== 6 || busy}>{busy ? 'لحظة…' : t.continue}</button>
-    </form> : !student ? <div className="student-roster">
-      {roster.map(item => <button key={item.id} className="kid-card student-avatar" onClick={() => setStudent(item)}>
-        <span aria-hidden="true">{avatarEmoji[item.avatar] ?? '🦉'}</span><span>{item.name}</span>
+    <button className="kid-button kid-quiet" aria-label="اسمع التعليمات" onClick={() => speak(instruction)}>
+      <Volume2 aria-hidden="true" /> اسمع التعليمات
+    </button>
+
+    {!validClassCode.test(classCode) ? <div className="kid-card">
+      <p>{t.openClassHelp}</p>
+      <Link className="kid-button" to="/">الرجوع للرئيسية</Link>
+    </div> : loadingRoster ? <p role="status">{t.loadingClass}</p> : !roster ? <div className="kid-card">
+      <p role={error ? 'alert' : 'status'} className={error ? 'gentle-message' : ''}>{error || t.loadingClass}</p>
+      {error && <button className="kid-button" onClick={() => setRetry(value => value + 1)}>{t.retry}</button>}
+    </div> : !student ? <div className="student-roster">
+      {roster.map(item => <button key={item.id} className="kid-card student-name" onClick={() => { setStudent(item); setError(''); }}>
+        <span>{item.name}</span><span className="student-avatar-label">{avatarLabel[item.avatar] ?? ''}</span>
       </button>)}
-    </div> : <div className="kid-card">
-      <p>{avatarEmoji[student.avatar] ?? '🦉'} {student.name}</p>
-      <div className="password-slots" aria-label={`اخترت ${pictures.length} من 3 صور`} aria-live="polite" dir="ltr">
-        {[0, 1, 2].map(index => <span key={index} aria-hidden="true">{pictures[index] ? '●' : '○'}</span>)}
-      </div>
-      <div className="picture-pad">{picturePalette.map(picture => <button key={picture} className="kid-button kid-quiet picture-key"
-        disabled={busy} onClick={() => { void choosePicture(picture); }} aria-label={`صورة ${picture}`}>{picture}</button>)}</div>
-      <button className="kid-button kid-quiet" disabled={busy} onClick={() => setPictures([])}>امسح الصور</button>
-    </div>}
-    {error && <p role="alert" className="gentle-message">{t.error}</p>}
+    </div> : <form className="kid-card" onSubmit={event => { void signIn(event); }}>
+      <p>{student.name} <span className="student-avatar-label">{avatarLabel[student.avatar] ?? ''}</span></p>
+      <label htmlFor="student-pin">{t.pin}</label>
+      <input id="student-pin" className="play-answer" type="password" inputMode="numeric" dir="ltr"
+        autoComplete="off" minLength={4} maxLength={4} pattern="[0-9]{4}" value={secret} onChange={event => setSecret(event.target.value
+          .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+          .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776)).replace(/[^0-9]/g, ''))} required disabled={busy} />
+      <button className="kid-button" disabled={busy || !/^\d{4}$/.test(secret)}>{busy ? 'لحظة…' : t.continue}</button>
+    </form>}
+
+    {error && roster && student && <p role="alert" className="gentle-message">{error}</p>}
     {busy && <p role="status">لحظة واحدة…</p>}
-    {roster && <button className="kid-button kid-quiet" disabled={busy} onClick={() => {
-      if (student) setStudent(null); else setRoster(null);
-      setPictures([]); setError(false);
-    }}>ارجع خطوة</button>}
+    {roster && student && <button className="kid-button kid-quiet" disabled={busy} onClick={() => {
+      setStudent(null); setSecret(''); setError('');
+    }}>اختار اسم تاني</button>}
   </main>;
 }

@@ -37,15 +37,35 @@ async function fixture(page: Page, mode = 'guided', inputStyle = 'keyboard', lan
 }
 
 async function login(page: Page) {
-  await page.goto('/student/login');
-  await page.getByLabel('كود الفصل', { exact: true }).fill('ABC234');
-  await page.getByRole('button', { name: 'يلا نكمّل' }).click();
-  await page.getByRole('button', { name: 'نور', exact: true }).click();
-  for (const picture of ['🍎', '⭐', '🚗']) await page.getByRole('button', { name: `صورة ${picture}`, exact: true }).click();
+  await page.goto('/student/login?classCode=ABC234');
+  await page.getByRole('button', { name: /نور/ }).click();
+  await page.getByLabel('اكتب رقم الدخول الموجود على بطاقتك', { exact: true }).fill('1234');
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'أهلًا يا نور!' })).toBeVisible();
   await page.getByRole('link', { name: /حيوانات جميلة/ }).click();
   await expect(page.getByRole('button', { name: '🔊 اسمع الكلمة', exact: true })).toBeVisible();
 }
+
+test('a fresh student without a class link is guided to their teacher', async ({page}) => {
+  await fixture(page);
+  await page.goto('/student/login');
+  await expect(page.getByText('افتح رابط الفصل اللي المدرّس بعتهولك.')).toBeVisible();
+  await expect(page.getByLabel('كود الفصل', {exact:true})).toHaveCount(0);
+});
+
+test('the class link survives a fresh visit and Arabic PIN digits are normalized', async ({page}) => {
+  await fixture(page);
+  await page.goto('/student/login?classCode=ABC234');
+  await expect(page.getByRole('button',{name:/نور/})).toBeVisible();
+  await page.goto('/student/login');
+  await page.getByRole('button',{name:/نور/}).click();
+  await page.screenshot({path:'docs/reports/img/auth-simple-student-login.png',fullPage:true});
+  const request = page.waitForRequest(request => request.url().endsWith('/student-auth') && request.method() === 'POST');
+  await page.getByLabel('اكتب رقم الدخول الموجود على بطاقتك',{exact:true}).fill('٠١٢٣');
+  await page.getByRole('button',{name:'دخول',exact:true}).click();
+  expect((await request).postDataJSON()).toEqual({classCode:'ABC234',studentId,secret:'0123'});
+  await expect(page.getByRole('heading',{name:'أهلًا يا نور!'})).toBeVisible();
+});
 
 test('full student journey saves a keyboard attempt and shows stars', async ({ page }) => {
   const { delivered } = await fixture(page);

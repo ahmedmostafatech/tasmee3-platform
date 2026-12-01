@@ -1,7 +1,8 @@
 export const studentText = {
   ar: {
-    classCode: 'اكتب كود الفصل', chooseStudent: 'اختار صورتك واسمك', password: 'اختار صورك التلاتة بالترتيب',
-    continue: 'يلا نكمّل', retry: 'نجرّب تاني', error: 'استنى شوية وجرّب تاني',
+    openClass: 'اختار اسمك', openClassHelp: 'افتح رابط الفصل اللي المدرّس بعتهولك.', loadingClass: 'بنحمّل أسماء الفصل…',
+    chooseStudent: 'اختار اسمك', pin: 'اكتب رقم الدخول الموجود على بطاقتك',
+    continue: 'دخول', retry: 'حاول تاني', error: 'الاسم أو رقم الدخول مش صحيح. جرّب تاني.',
     home: 'دروسي', play: 'يلا نلعب', listen: 'اسمع الكلمة', slow: 'اسمع بالراحة', hint: 'ساعدني',
     next: 'الكلمة اللي بعدها', done: 'عاش يا بطل! كل مرة بتتعلّم أكتر',
     gentle: 'قربت! خد وقتك وجرّب تاني', correct: 'برافو عليك! كمّل يا بطل',
@@ -9,8 +10,9 @@ export const studentText = {
     storageError: 'مش قادرين نحفظ هنا. خلّي الصفحة مفتوحة واضغط جرّب تاني',
   },
   en: {
-    classCode: 'Enter your class code', chooseStudent: 'Choose your picture and name', password: 'Choose your three pictures in order',
-    continue: 'Continue', retry: 'Try again', error: 'Wait a little and try again',
+    openClass: 'Choose your name', openClassHelp: 'Open the class link shared by your teacher.', loadingClass: 'Loading your class…',
+    chooseStudent: 'Choose your name', pin: 'Enter the login number on your card',
+    continue: 'Sign in', retry: 'Try again', error: 'The name or login number is incorrect. Try again.',
     home: 'My lessons', play: 'Let’s play', listen: 'Listen', slow: 'Listen slowly', hint: 'Help me',
     next: 'Next word', done: 'Well done! You learn more every time',
     gentle: 'Almost! Take your time and try again', correct: 'Great work! Keep going',

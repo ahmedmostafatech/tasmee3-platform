@@ -20,7 +20,6 @@ export interface StudentItem {
   locked_until: string | null;
   archived: boolean;
   created_at: string;
-  picturePassword?: string[];
 }
 
 export interface WordItem {

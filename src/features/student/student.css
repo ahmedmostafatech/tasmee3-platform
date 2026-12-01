@@ -13,13 +13,9 @@
 .student-login { max-width: 660px !important; text-align: center; display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
 .student-mascot { font-size: 80px; line-height: 1.3; }
 .student-welcome { text-align: center; margin-block: 20px 32px; }
-.class-code { min-height: 72px; width: 100%; text-align: center; font: inherit; font-size: 36px; letter-spacing: .15em; border: 3px solid #82749c; border-radius: 16px; text-transform: uppercase; }
 .student-roster, .lesson-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 24px; }
-.student-avatar { align-items: center; min-height: 144px; font: inherit; }
-.student-avatar > span:first-child { font-size: 56px; }
-.picture-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.picture-key { font-size: 40px; min-height: 80px; padding-inline: 8px; }
-.password-slots { display: flex; gap: 24px; justify-content: center; font-size: 40px; }
+.student-name { align-items: center; justify-content: center; min-height: 80px; font: inherit; }
+.student-avatar-label { color: #596072; font-size: .8em; }
 .gentle-message { padding: 16px; background: #ffe2e9; border-radius: 20px; }
 .lesson-card { text-align: center; align-items: center; }
 .lesson-card .kid-button { width: 100%; }

@@ -14,7 +14,7 @@ import { ConfirmAction, type ConfirmationAction } from '../components/ConfirmAct
 type Section = 'teachers' | 'classes' | 'students';
 type Entity = AdminTeacher | AdminClass | AdminStudent;
 const titles = { teachers: 'المعلّمون', classes: 'الفصول', students: 'الطلاب' };
-const statusLabels = { active: 'نشط', pending: 'منتظر الموافقة', suspended: 'موقوف' };
+const statusLabels = { active: 'نشط', pending: 'في انتظار تأكيد الحساب', suspended: 'موقوف' };
 const entityName = (row: Entity) => 'display_name' in row ? row.display_name : row.name;
 
 export function PeoplePage({ section }: { section: Section }) {
@@ -25,7 +25,8 @@ export function PeoplePage({ section }: { section: Section }) {
   const [offset, setOffset] = useState(0);
   const [detail, setDetail] = useState<Entity | null>(null);
   const [action, setAction] = useState<ConfirmationAction | null>(null);
-  const [invite, setInvite] = useState(false);
+  const [showCreateTeacher, setShowCreateTeacher] = useState(false);
+  const [passwordTeacher, setPasswordTeacher] = useState<AdminTeacher | null>(null);
   const [notice, setNotice] = useState('');
   const filters = section === 'classes' && params.get('owner') ? { owner_id: params.get('owner') }
     : section === 'students' && params.get('class') ? { class_id: params.get('class') } : {};
@@ -63,11 +64,9 @@ export function PeoplePage({ section }: { section: Section }) {
         const teacher = item as AdminTeacher;
         const self = teacher.id === user?.id;
         return <div className="admin-row-actions">
-          {teacher.status === 'pending' && <Button theme="staff" disabled={self} onClick={() => confirm('تفعيل المعلّم', teacher, () => adminEdge('admin-user-manage', { action: 'approve', targetUserId: teacher.id }))}>تفعيل</Button>}
           <Button theme="staff" variant="outline" disabled={self} onClick={() => confirm(teacher.status === 'suspended' ? 'إلغاء الإيقاف' : 'إيقاف المعلّم', teacher,
             () => adminEdge('admin-user-manage', { action: teacher.status === 'suspended' ? 'unsuspend' : 'suspend', targetUserId: teacher.id }))}>{teacher.status === 'suspended' ? 'إلغاء الإيقاف' : 'إيقاف'}</Button>
-          <Button theme="staff" variant="outline" onClick={() => confirm('إرسال رابط كلمة مرور', teacher, () => adminEdge('admin-user-manage', { action: 'reset_password', targetUserId: teacher.id }))}>كلمة المرور</Button>
-          <Button theme="staff" variant="outline" disabled={teacher.status !== 'pending'} onClick={() => confirm('إعادة إرسال الدعوة', teacher, () => adminEdge('admin-teacher-invite', { action: 'resend', targetUserId: teacher.id }))}>إعادة الدعوة</Button>
+          <Button theme="staff" variant="outline" onClick={() => setPasswordTeacher(teacher)}>كلمة المرور</Button>
           <Button theme="staff" variant="danger" disabled={self} onClick={() => confirm('حذف المعلّم', teacher, confirmation => adminEdge('admin-user-manage', { action: 'delete', targetUserId: teacher.id, confirmation }), true)}>حذف</Button>
         </div>;
       }
@@ -90,7 +89,7 @@ export function PeoplePage({ section }: { section: Section }) {
   ];
   return <div className="space-y-6">
     <div className="admin-toolbar"><div><h1 className="admin-title">{titles[section]}</h1><p className="admin-description">بحث ومراجعة الحسابات. كل تعديل إداري مسجّل، والحذف يحتاج كتابة الاسم.</p></div>
-      {section === 'teachers' && <Button theme="staff" onClick={() => setInvite(true)}>دعوة معلّم</Button>}
+      {section === 'teachers' && <Button theme="staff" onClick={() => setShowCreateTeacher(true)}>إضافة معلّم</Button>}
     </div>
     {section === 'classes' && <Card theme="staff"><p className="text-sm">حذف الفصل الذي يحتوي حسابات طلاب يتطلب محو حسابات طلابه أولًا. الأرشفة تُبقي النتائج محفوظة.</p></Card>}
     <form className="admin-search" onSubmit={event => { event.preventDefault(); setQuery(draft); setOffset(0); }}>
@@ -102,7 +101,10 @@ export function PeoplePage({ section }: { section: Section }) {
       {state.data && <><AdminTable rows={state.data.items} columns={columns} caption={titles[section]} /><AdminPagination offset={offset} total={state.data.total} onChange={setOffset} /></>}
     </AdminState>
     {action && <ConfirmAction action={action} close={() => setAction(null)} onSuccess={() => { setNotice('تم تنفيذ العملية وتسجيلها.'); state.reload(); }} />}
-    {invite && <InviteTeacher close={() => setInvite(false)} onSuccess={() => { setNotice('تم إرسال الدعوة. يظهر الحساب بحالة انتظار الموافقة.'); state.reload(); }} />}
+    {showCreateTeacher && <CreateTeacher close={() => setShowCreateTeacher(false)} onSuccess={() => { setNotice('تم إنشاء حساب المعلّم. شاركه بيانات الدخول التي أدخلتها.'); state.reload(); }} />}
+    {passwordTeacher && <TeacherPassword teacher={passwordTeacher} close={() => setPasswordTeacher(null)} onSuccess={() => {
+      setNotice('تم تغيير كلمة المرور. شاركها مع المعلّم.'); state.reload();
+    }} />}
     {detail && <Dialog open onOpenChange={open => { if (!open) setDetail(null); }}><DialogContent theme="staff" dir="rtl" className="max-h-[90dvh] overflow-y-auto">
       <DialogTitle>{entityName(detail)}</DialogTitle><DialogDescription>تفاصيل للقراءة فقط. استخدم الإجراءات المسجّلة لتغيير الحالة.</DialogDescription>
       <dl className="admin-detail">
@@ -116,23 +118,48 @@ export function PeoplePage({ section }: { section: Section }) {
   </div>;
 }
 
-function InviteTeacher({ close, onSuccess }: { close: () => void; onSuccess: () => void }) {
-  const [name, setName] = useState(''); const [email, setEmail] = useState('');
+function CreateTeacher({ close, onSuccess }: { close: () => void; onSuccess: () => void }) {
+  const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const submit = async (event: FormEvent) => {
     event.preventDefault(); if (busy) return;
     setBusy(true); setError('');
-    try { await adminEdge('admin-teacher-invite', { action: 'invite', email: email.trim(), displayName: name.trim() }); onSuccess(); close(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذّر إرسال الدعوة'); }
+    try { await adminEdge('admin-teacher-invite', { email: email.trim(), displayName: name.trim(), password }); onSuccess(); close(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذّر إنشاء الحساب'); }
     finally { setBusy(false); }
   };
   return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}><DialogContent theme="staff" dir="rtl">
-    <DialogTitle>دعوة معلّم</DialogTitle><DialogDescription>سيصل رابط إعداد الحساب بالبريد. تفعيل الصلاحيات يحتاج موافقة الإدارة.</DialogDescription>
+    <DialogTitle>إضافة معلّم</DialogTitle><DialogDescription>أدخل بيانات الدخول. الحساب يفتح مباشرة من غير رسالة تفعيل.</DialogDescription>
     <form className="admin-form-grid" onSubmit={event => { void submit(event); }}>
       <label>اسم المعلّم<Input theme="staff" required maxLength={60} value={name} onChange={event => setName(event.target.value)} /></label>
       <label>البريد الإلكتروني<Input theme="staff" type="email" dir="ltr" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>
+      <label>كلمة المرور (10 أحرف على الأقل)<Input theme="staff" type="password" autoComplete="new-password" required minLength={10} maxLength={128} value={password} onChange={event => setPassword(event.target.value)} /></label>
       {error && <p role="alert" className="text-rose-800">{error}</p>}
-      <Button theme="staff" disabled={busy || !name.trim()}>{busy ? 'جاري الإرسال…' : 'إرسال الدعوة'}</Button>
+      <Button theme="staff" disabled={busy || !name.trim() || !email.trim() || password.length < 10}>{busy ? 'جاري إنشاء الحساب…' : 'إنشاء الحساب'}</Button>
+    </form>
+  </DialogContent></Dialog>;
+}
+
+function TeacherPassword({ teacher, close, onSuccess }: { teacher: AdminTeacher; close: () => void; onSuccess: () => void }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); if (busy) return;
+    setBusy(true); setError('');
+    try {
+      await adminEdge('admin-user-manage', { action: 'set_password', targetUserId: teacher.id, password });
+      onSuccess(); close();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'تعذّر تغيير كلمة المرور'); }
+    finally { setBusy(false); }
+  };
+  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}><DialogContent theme="staff" dir="rtl">
+    <DialogTitle>كلمة مرور المعلّم</DialogTitle><DialogDescription>اختار كلمة مرور جديدة لحساب {teacher.display_name} وشاركها معاه مباشرة.</DialogDescription>
+    <form className="admin-form-grid" onSubmit={event => { void submit(event); }}>
+      <label>كلمة المرور الجديدة<Input theme="staff" type="password" autoComplete="new-password" required minLength={10} maxLength={128}
+        value={password} onChange={event => setPassword(event.target.value)} disabled={busy} /></label>
+      {error && <p role="alert" className="text-rose-800">{error}</p>}
+      <Button theme="staff" disabled={busy || password.length < 10}>{busy ? 'جاري الحفظ…' : 'حفظ كلمة المرور'}</Button>
     </form>
   </DialogContent></Dialog>;
 }

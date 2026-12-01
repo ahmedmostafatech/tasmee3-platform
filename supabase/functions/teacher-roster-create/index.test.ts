@@ -10,9 +10,12 @@ vi.mock('../_shared/auth.ts', () => ({ getAdminClient: () => admin, logAudit, ve
 let handle: (request: Request) => Promise<Response>;
 const teacherId = '11111111-1111-4111-8111-111111111111';
 const classId = '22222222-2222-4222-8222-222222222222';
+const studentId = '33333333-3333-4333-8333-333333333333';
 const env: Record<string, string> = { STUDENT_AUTH_PEPPER: 'test-only-value-over-thirty-two-characters' };
 let profile: { data: { status: string } | null; error: unknown };
 let ownerId: string;
+let studentClassMatches: boolean;
+const updateStudent = vi.fn();
 const request = (body: unknown = { classId, names: ['نور'] }) => new Request('https://edge.example/teacher-roster-create', {
   method: 'POST', headers: { Authorization: 'Bearer test-teacher-token', Origin: 'https://tasmee3-platform.vercel.app' }, body: JSON.stringify(body),
 });
@@ -20,16 +23,25 @@ beforeEach(async () => {
   vi.resetAllMocks(); vi.resetModules();
   profile = { data: { status: 'active' }, error: null };
   ownerId = teacherId;
+  studentClassMatches = true;
+  updateStudent.mockReset();
+  updateStudent.mockImplementation(() => {
+    const update = {eq:vi.fn(),then:vi.fn()};
+    update.eq.mockReturnValue(update);
+    update.then.mockImplementation(resolve => resolve({error:null}));
+    return update;
+  });
   env.STUDENT_AUTH_PEPPER = 'test-only-value-over-thirty-two-characters';
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('Deno', { env: { get: (key: string) => env[key] }, serve: (handler: typeof handle) => { handle = handler; } });
   admin.auth.getUser.mockResolvedValue({ data: { user: { id: teacherId, app_metadata: { role: 'teacher' } } }, error: null });
   admin.from.mockImplementation((table: string) => {
-    const chain = { select: vi.fn(), eq: vi.fn(), single: vi.fn(), insert: vi.fn() };
+    const chain = { select: vi.fn(), eq: vi.fn(), single: vi.fn(), insert: vi.fn(), update:updateStudent };
     chain.select.mockReturnValue(chain); chain.eq.mockReturnValue(chain); chain.insert.mockReturnValue(chain);
     chain.single.mockImplementation(async () => {
       if (table === 'profiles') return profile;
       if (table === 'classes') return { data: { id: classId, owner_id: ownerId, name: 'Class', code: 'ABC234' }, error: null };
+      if (table === 'students') return {data:studentClassMatches ? {id:studentId,display_name:'نور',avatar:'cat',auth_user_id:'existing-auth'} : null,error:null};
       return { data: { id: 'new-student' }, error: null };
     });
     return chain;
@@ -77,7 +89,8 @@ it('creates students for an active owning teacher and audits the action', async 
   expect(response.status).toBe(200);
   const result = await response.json();
   expect(result.students).toHaveLength(1);
-  expect(result.students[0].picturePassword).toHaveLength(3);
+  expect(result.students[0].loginPin).toMatch(/^\d{4}$/);
+  expect(response.headers.get('cache-control')).toBe('no-store');
   expect(admin.auth.admin.createUser).toHaveBeenCalledWith(expect.objectContaining({ app_metadata: { role: 'student' }, password: expect.stringMatching(/^[a-f0-9]{64}$/) }));
   expect(admin.rpc).toHaveBeenCalledWith('hash_student_secret', expect.objectContaining({ p_secret: expect.any(String) }));
   expect(logAudit).toHaveBeenCalledWith(admin, teacherId, 'teacher', 'teacher_roster_create', 'class', classId, { count: 1 });
@@ -114,4 +127,28 @@ it('allows a verified administrator to create students in another teacher’s cl
   ownerId = 'different-teacher';
   expect((await handle(request())).status).toBe(200);
   expect(verifyAdmin).toHaveBeenCalledTimes(1);
+});
+
+it('replaces a student picture password with a hashed PIN without recreating their identity', async () => {
+  const response = await handle(request({classId,action:'reset_pin',studentId}));
+  expect(response.status).toBe(200);
+  const result = await response.json();
+  expect(result.students[0]).toMatchObject({id:studentId,name:'نور',loginPin:expect.stringMatching(/^\d{4}$/)});
+  expect(updateStudent).toHaveBeenCalledWith({secret_hash:'$2a$test-only-hash',failed_attempts:0,locked_until:null});
+  expect(admin.rpc).toHaveBeenCalledWith('hash_student_secret',{p_secret:result.students[0].loginPin});
+  expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
+  expect(logAudit).toHaveBeenCalledWith(admin,teacherId,'teacher','student_pin_reset','student',studentId,{});
+  expect(response.headers.get('cache-control')).toBe('no-store');
+});
+it('refuses to reset a student who is not in the authorized class', async () => {
+  studentClassMatches = false;
+  expect((await handle(request({classId,action:'reset_pin',studentId}))).status).toBe(404);
+  expect(updateStudent).not.toHaveBeenCalled();
+});
+it('leaves the old secret unchanged when PIN hashing fails', async () => {
+  admin.rpc.mockResolvedValue({data:null,error:{message:'private hash failure'}});
+  const response = await handle(request({classId,action:'reset_pin',studentId}));
+  expect(response.status).toBe(500);
+  expect(await response.text()).not.toContain('private');
+  expect(updateStudent).not.toHaveBeenCalled();
 });

@@ -42,13 +42,35 @@ for (const role of ['student', 'teacher'] as const) {
   });
 }
 
-test('administrator approves a pending teacher through the audited Edge endpoint', async ({ page }) => {
+test('administrator creates a teacher with email and password without activation mail', async ({ page }) => {
   const { mutations } = await openVerifiedAdmin(page, '/admin/teachers');
-  await page.getByRole('button', { name: 'تفعيل', exact: true }).click();
-  await page.getByRole('button', { name: 'تأكيد العملية', exact: true }).click();
+  await page.getByRole('button', { name: 'إضافة معلّم', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('اسم المعلّم', { exact: true }).fill('مدرّس جديد');
+  await dialog.getByLabel('البريد الإلكتروني', { exact: true }).fill('new-teacher@example.invalid');
+  await dialog.getByLabel('كلمة المرور (10 أحرف على الأقل)', { exact: true }).fill('test-only-teacher-password');
+  await page.screenshot({path:'docs/reports/img/auth-simple-teacher-account.png',fullPage:true});
+  await dialog.getByRole('button', { name: 'إنشاء الحساب', exact: true }).click();
   await expect.poll(() => mutations.length).toBe(1);
-  expect(mutations[0]).toEqual({ endpoint: 'admin-user-manage', body: { action: 'approve', targetUserId: teacherId } });
-  await expect(page.getByText('نشط', { exact: true })).toBeVisible();
+  expect(mutations[0]).toEqual({ endpoint: 'admin-teacher-invite', body: {
+    email: 'new-teacher@example.invalid', displayName: 'مدرّس جديد', password: 'test-only-teacher-password',
+  } });
+  await expect(page.getByText('تم إنشاء حساب المعلّم. شاركه بيانات الدخول التي أدخلتها.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'تفعيل', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'إعادة الدعوة', exact: true })).toHaveCount(0);
+});
+
+test('administrator changes teacher password without an email step', async ({ page }) => {
+  const { mutations } = await openVerifiedAdmin(page, '/admin/teachers');
+  await page.getByRole('button', { name: 'كلمة المرور', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('كلمة المرور الجديدة', { exact: true }).fill('test-only-new-password');
+  await dialog.getByRole('button', { name: 'حفظ كلمة المرور', exact: true }).click();
+  await expect.poll(() => mutations.length).toBe(1);
+  expect(mutations[0]).toEqual({ endpoint: 'admin-user-manage', body: {
+    action: 'set_password', targetUserId: teacherId, password: 'test-only-new-password',
+  } });
+  await expect(page.getByText('تم تغيير كلمة المرور. شاركها مع المعلّم.')).toBeVisible();
 });
 
 test('teacher deletion requires the exact typed name and sends its confirmation', async ({ page }) => {

@@ -1,75 +1,44 @@
-# Student login CORS and teacher roster recovery
+# Teacher and student login
 
-## What the screenshots establish
+## Current flow
 
-The student request is rejected at CORS preflight because `student-auth` returns `Access-Control-Allow-Origin: null`. The previous implementation did exactly that when the Edge secret `APP_ORIGIN` was absent. It now falls back only to the deployment origin shown in the browser: `https://tasmee3-platform.vercel.app`. An explicitly configured, valid origin overrides that fallback. Other origins, including a literal `null` origin, remain denied; no wildcard is used.
+- In **Admin → Teachers**, enter a teacher's name, email and password. The account is ready to use immediately; no activation email or separate approval is sent.
+- For an existing teacher, **Password** lets the administrator set a password directly. A pending legacy account is activated; a suspended account stays suspended.
+- A teacher copies the class login link, adds students and prints their four-digit login numbers. Students open that link, choose their name and enter the number. They no longer type a class code or use picture passwords.
+- If a student loses the number, choose **رقم دخول جديد** beside their name. The new number replaces the old one without changing the student's progress. It is shown once, so print the card before closing it.
+- Existing students with picture-password credentials need a new number once. Existing student accounts and progress stay in place.
 
-The roster request returns HTTP 403 with the body `Forbidden`. In the previous handler that body could mean either an unsupported `app_metadata.role` or a non-active profile. A screenshot alone cannot distinguish those two cases. Inspection found a concrete activation bug: `AcceptInvitePage` attempted to update `profiles.status` directly as the invited teacher and ignored the RLS error. Teachers do not have permission to approve their own profiles, so a valid invited teacher could remain `pending` and correctly be denied roster creation. Account approval must happen through the audited administrator action; do not remove the active-profile or role check.
+The screenshot's account-status error came from an older invited-teacher flow. Teachers could not change their own profile status because that update is restricted. Migration `0006_direct_teacher_accounts.sql` activates older accounts when their email is confirmed. The administrator's direct password action also repairs a still-pending teacher account.
 
-The revised roster handler reports actionable Arabic messages with these stable codes:
+## Deploying the follow-up
 
-| HTTP | Code | Resolution |
-|---|---|---|
-| 401 | `session_required` | Sign out and sign in again. |
-| 403 | `staff_role_required` | An administrator must verify the Auth user's server-managed role. Changing user metadata or local storage cannot authorize the user. |
-| 403 | `staff_approval_required` | Approve the pending teacher through the administrator interface, then sign in again. |
-| 403 | `staff_inactive` | Ask the administrator to review the suspended/missing account. |
-| 403 | `class_access_denied` | Open a class owned by the signed-in teacher, or use a verified administrator session. |
-| 503 | `profile_unavailable` | Check that migrations are applied and retry; this is a backend lookup failure, not evidence that the user lacks a role. |
-| 503 | `student_auth_not_configured` | Configure `STUDENT_AUTH_PEPPER` in Edge secrets. |
+These changes are local until the frontend, migration and Edge Functions are deployed. No Edge Function or secret was added. The existing `admin-teacher-invite` endpoint now creates a confirmed active account directly.
 
-The favicon 404 in the screenshot is separate from these failures and does not explain either login or roster rejection.
-
-## Deployment and configuration steps
-
-These changes are local source changes until the functions are redeployed. Use your own terminal for interactive authentication and secret entry; do not paste tokens, keys or the pepper into chat.
-
-1. From the repository root, authenticate only if the CLI requests it:
-
+1. Start Docker Desktop, then apply and test locally:
    ```powershell
-   corepack.cmd pnpm dlx supabase login
+   corepack.cmd pnpm dlx supabase start
+   corepack.cmd pnpm dlx supabase migration up --local
+   corepack.cmd pnpm dlx supabase test db
    ```
-
-2. Confirm that the CLI is linked to the intended project. The production project visible in the supplied screenshots is `ilnnsuscfbgfavkifrql`. Test migrations locally first and follow the phase report before pushing any pending migrations to staging/production. Never reset the remote database.
-
-3. Explicitly set the public canonical origin:
-
+   Make sure migrations `0004`, `0005` and `0006` are applied in order. Do not reset a remote database.
+2. Once local database tests pass, confirm the CLI is linked to staging, then run:
    ```powershell
-   corepack.cmd pnpm dlx supabase secrets set APP_ORIGIN=https://tasmee3-platform.vercel.app
-   ```
-
-   For a custom domain, use that exact origin instead. For local Edge testing, use the exact Vite browser origin, normally `http://localhost:3000`; do not use `*` or `null`.
-
-4. Make sure the existing `STUDENT_AUTH_PEPPER` is configured in the project's Edge secret store. Preserve its current value. If it has never existed, generate it locally without printing it and upload the ignored file:
-
-   ```powershell
-   node -e "const fs=require('node:fs');const p='.env.student.local';const s=fs.existsSync(p)?fs.readFileSync(p,'utf8'):'';if(!/^STUDENT_AUTH_PEPPER=/m.test(s))fs.appendFileSync(p,'\nSTUDENT_AUTH_PEPPER='+require('node:crypto').randomBytes(48).toString('base64')+'\n');"
-   corepack.cmd pnpm dlx supabase secrets set --env-file .env.student.local
-   ```
-
-   Do not replace an existing remote pepper with a newly generated one merely to retry a deployment. Both roster creation and student authentication must use the same server-side secret.
-
-5. Deploy the repaired handlers after local tests and the required migrations are green:
-
-   ```powershell
-   corepack.cmd pnpm dlx supabase functions deploy student-auth --no-verify-jwt
+   corepack.cmd pnpm dlx supabase db push
+   corepack.cmd pnpm dlx supabase functions deploy admin-teacher-invite
+   corepack.cmd pnpm dlx supabase functions deploy admin-user-manage
    corepack.cmd pnpm dlx supabase functions deploy teacher-roster-create
+   corepack.cmd pnpm dlx supabase functions deploy student-auth --no-verify-jwt
    ```
+   Redeploy `student-auth` if its Phase 3 deployment is still pending; that function already accepts four-digit PINs. Keep JWT verification enabled for staff functions.
+3. Deploy the frontend. Keep `APP_ORIGIN` set to the exact frontend origin and preserve the existing `STUDENT_AUTH_PEPPER`; no new secrets are required.
+4. In staging, verify that a newly created teacher can sign in, a pending legacy teacher can sign in after an admin sets their password, and a suspended teacher remains blocked. Add a student, print the login card, sign in from the class link, save an attempt, then reset a student's number and confirm their saved progress remains.
 
-   `student-auth` intentionally supports public preflight and validates login itself. Staff functions continue verifying the user's signed session and role. Do not disable JWT verification on the roster function to suppress a 403.
+## If the old CORS error still appears
 
-6. Verify the public preflight without any credentials:
+The student login endpoint allows only the configured `APP_ORIGIN` (or the production application origin if unset). Never set it to `*` or `null`. Check the browser request's origin and the endpoint's preflight response. After changing a Supabase function, redeploy it; after changing frontend environment values, rebuild and deploy the frontend.
 
-   ```powershell
-   curl.exe -i -X OPTIONS "https://ilnnsuscfbgfavkifrql.supabase.co/functions/v1/student-auth" -H "Origin: https://tasmee3-platform.vercel.app" -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: apikey,content-type"
-   ```
+The roster function returns a stable `code` with staff errors: `session_required` means sign in again; `staff_role_required` means the server-side Auth role is wrong; `staff_approval_required` means use the admin password action for an old pending account; `staff_inactive` means the account is suspended or unavailable; `class_access_denied` means the teacher opened another teacher's class; `profile_unavailable` means the database lookup failed; and `student_auth_not_configured` means the existing pepper is missing. Do not share access tokens, student PINs or secret values in screenshots or logs.
 
-   Expected: HTTP 204, `Access-Control-Allow-Origin: https://tasmee3-platform.vercel.app`, `Vary: Origin`, and no token/roster body. An unknown origin should return 403 and must not receive an allow header matching that unknown origin.
+## Local verification
 
-7. Sign into the administrator interface, complete MFA, and approve the pending teacher. If the teacher was manually created rather than invited, verify their **Auth app metadata** contains `role: teacher`, and their matching `profiles` row has `role: teacher` and `status: active`. Use the audited administrator actions; do not grant teachers permission to update their own role/status.
-
-8. Sign the teacher out and in again, open one of their own classes, and add one test student. Print the picture password immediately, then verify student login and a saved attempt against the real backend. If a failure remains, inspect the response `code` in Network; never share access tokens or picture passwords in logs/screenshots.
-
-## Local regression evidence
-
-Focused Vitest tests cover the production fallback origin, configured origins with trailing slashes, rejection of unknown/null origins, public preflight, pending/suspended staff, profile backend failure, class ownership, successful teacher roster creation, missing pepper and hashing failure without plaintext fallback. Auth/DB boundaries are mocked in these HTTP-handler tests; deployment and live database behavior still require the steps above.
+`pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` and the Playwright browser suite cover the local changes. Database and real Edge behavior still need the local pgTAP and staging checks above; no remote change has been made from this workspace.

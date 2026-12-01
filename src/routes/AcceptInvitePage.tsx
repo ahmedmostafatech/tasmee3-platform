@@ -42,7 +42,7 @@ export const AcceptInvitePage: React.FC = () => {
         return;
       }
 
-      // Only a verified administrator can approve a teacher account.
+      // Legacy invite links remain usable; confirmed teachers are activated server-side.
       await refreshProfile();
       toast.success('تم تعيين كلمة المرور بنجاح!');
       navigate('/teacher');

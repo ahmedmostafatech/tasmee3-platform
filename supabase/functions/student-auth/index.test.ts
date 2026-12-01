@@ -54,6 +54,10 @@ describe('student-auth HTTP boundary', () => {
     expect(signIn).toHaveBeenCalledWith({ email: `s-${studentId}@students.invalid`, password: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
+  it('accepts a four-digit PIN including a leading zero', async () => {
+    expect((await handle(login({classCode:'ABC234',studentId,secret:'0123'}))).status).toBe(200);
+    expect(admin.rpc).toHaveBeenCalledWith('verify_student_secret',{p_class_code:'ABC234',p_student_id:studentId,p_secret:'0123'});
+  });
   it('uses the same generic response for an incorrect, locked or unavailable student', async () => {
     admin.rpc.mockImplementation(async (name: string) => ({ data: name === 'consume_student_auth_rate' ? true : null, error: null }));
     const response = await handle(login());

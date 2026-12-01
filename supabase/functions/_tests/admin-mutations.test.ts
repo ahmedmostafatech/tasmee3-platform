@@ -2,7 +2,7 @@ import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 
 const { admin,verifyAdmin,logAudit,chain }=vi.hoisted(()=>{
   const chain={select:vi.fn(),eq:vi.fn(),in:vi.fn(),not:vi.fn(),limit:vi.fn(),single:vi.fn(),update:vi.fn(),delete:vi.fn(),then:vi.fn()};
-  return {chain,verifyAdmin:vi.fn(),logAudit:vi.fn(),admin:{from:vi.fn(),rpc:vi.fn(),auth:{admin:{updateUserById:vi.fn(),deleteUser:vi.fn(),getUserById:vi.fn(),inviteUserByEmail:vi.fn()},resetPasswordForEmail:vi.fn()}}};
+  return {chain,verifyAdmin:vi.fn(),logAudit:vi.fn(),admin:{from:vi.fn(),rpc:vi.fn(),auth:{admin:{createUser:vi.fn(),updateUserById:vi.fn(),deleteUser:vi.fn(),getUserById:vi.fn()},resetPasswordForEmail:vi.fn()}}};
 });
 vi.mock('../_shared/auth.ts',()=>({verifyAdmin,logAudit}));
 const actorId='51000000-0000-4000-8000-000000000001';
@@ -20,10 +20,10 @@ beforeEach(()=>{
   chain.then.mockImplementation(resolve=>resolve({data:[],error:null}));
   admin.from.mockReturnValue(chain);
   admin.rpc.mockResolvedValue({data:false,error:null});
+  admin.auth.admin.createUser.mockResolvedValue({data:{user:{id:targetId}},error:null});
   admin.auth.admin.updateUserById.mockResolvedValue({error:null});
   admin.auth.admin.deleteUser.mockResolvedValue({error:null});
   admin.auth.admin.getUserById.mockResolvedValue({data:{user:{id:targetId,email:'teacher@example.invalid'}},error:null});
-  admin.auth.admin.inviteUserByEmail.mockResolvedValue({data:{user:{id:targetId}},error:null});
   admin.auth.resetPasswordForEmail.mockResolvedValue({error:null});
   verifyAdmin.mockResolvedValue({user:{id:actorId},supabase:admin});
   logAudit.mockResolvedValue(undefined);
@@ -32,16 +32,36 @@ afterEach(()=>vi.unstubAllGlobals());
 
 describe('admin-user-manage',()=>{
   beforeEach(async()=>{await import('../admin-user-manage/index');});
-  it('approves a pending teacher through server metadata and records the actor',async()=>{
-    const response=await send({action:'approve',targetUserId:targetId});
-    expect(response.status).toBe(200);
-    expect(admin.auth.admin.updateUserById).toHaveBeenCalledWith(targetId,{app_metadata:{role:'teacher'},ban_duration:'none'});
-    expect(chain.update).toHaveBeenCalledWith({status:'active'});
-    expect(logAudit).toHaveBeenCalledWith(admin,actorId,'super_admin','user_approve','user',targetId,{});
+  it('does not expose the old manual teacher-approval action',async()=>{
+    expect((await send({action:'approve',targetUserId:targetId})).status).toBe(400);
+    expect(admin.auth.admin.updateUserById).not.toHaveBeenCalled();
   });
-  it.each(['suspend','unsuspend','reset_password'])('audits %s',async action=>{
+  it.each(['suspend','unsuspend'])('audits %s',async action=>{
     expect((await send({action,targetUserId:targetId})).status).toBe(200);
     expect(logAudit).toHaveBeenCalledWith(admin,actorId,'super_admin',`user_${action}`,'user',targetId,{});
+  });
+  it('sets a password and confirms a legacy pending teacher without sending email', async () => {
+    const password = 'test-only-new-password';
+    const response = await send({action:'set_password',targetUserId:targetId,password});
+    expect(response.status).toBe(200);
+    expect(admin.auth.admin.updateUserById).toHaveBeenCalledWith(targetId,{password,email_confirm:true,app_metadata:{role:'teacher'}});
+    expect(chain.update).toHaveBeenCalledWith({status:'active'});
+    expect(admin.auth.resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(logAudit).toHaveBeenCalledWith(admin,actorId,'super_admin','user_set_password','user',targetId,{});
+    expect(await response.text()).not.toContain(password);
+  });
+  it('keeps a suspended teacher suspended when the password changes', async () => {
+    chain.single.mockResolvedValue({data:{id:targetId,role:'teacher',status:'suspended',display_name:'Teacher'},error:null});
+    expect((await send({action:'set_password',targetUserId:targetId,password:'test-only-new-password'})).status).toBe(200);
+    expect(chain.update).not.toHaveBeenCalled();
+    expect(admin.auth.admin.updateUserById.mock.calls[0][1]).not.toHaveProperty('ban_duration');
+  });
+  it('rejects an absent or short password and changing a student password', async () => {
+    expect((await send({action:'set_password',targetUserId:targetId})).status).toBe(400);
+    expect((await send({action:'set_password',targetUserId:targetId,password:'short'})).status).toBe(400);
+    chain.single.mockResolvedValue({data:{id:targetId,role:'student',display_name:'Student'},error:null});
+    expect((await send({action:'set_password',targetUserId:targetId,password:'test-only-new-password'})).status).toBe(400);
+    expect(admin.auth.admin.updateUserById).not.toHaveBeenCalled();
   });
   it('requires typed confirmation before deletion',async()=>{
     expect((await send({action:'delete',targetUserId:targetId,confirmation:'wrong'})).status).toBe(400);
@@ -78,33 +98,37 @@ describe('admin-user-manage',()=>{
   });
   it('does not mutate when the pre-action audit cannot be saved',async()=>{
     logAudit.mockRejectedValue(new Error('private database detail'));
-    const response=await send({action:'approve',targetUserId:targetId});
+    const response=await send({action:'suspend',targetUserId:targetId});
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain('private');
     expect(admin.auth.admin.updateUserById).not.toHaveBeenCalled();
   });
 });
 
-describe('admin-teacher-invite',()=>{
+describe('admin-teacher-create',()=>{
   beforeEach(async()=>{await import('../admin-teacher-invite/index');});
-  it('creates a pending teacher with authoritative metadata and audits the invitation',async()=>{
-    const response=await send({action:'invite',email:'teacher@example.invalid',displayName:'Teacher'});
+  it('creates a confirmed active teacher with the admin-provided password',async()=>{
+    const password='test-only-password-long-enough';
+    const response=await send({email:'Teacher@Example.invalid',displayName:'Teacher',password});
     expect(response.status).toBe(200);
-    expect(admin.auth.admin.updateUserById).toHaveBeenCalledWith(targetId,{app_metadata:{role:'teacher'}});
-    expect(chain.update).toHaveBeenCalledWith({role:'teacher',status:'pending',display_name:'Teacher'});
-    expect(logAudit).toHaveBeenCalledWith(admin,actorId,'super_admin','invite_teacher','user',targetId,{});
+    const body = await response.json();
+    expect(body).toMatchObject({success:true,user:{email:'teacher@example.invalid',displayName:'Teacher',role:'teacher',status:'active'}});
+    expect(admin.auth.admin.createUser).toHaveBeenCalledWith({email:'teacher@example.invalid',password,email_confirm:true,
+      app_metadata:{role:'teacher'},user_metadata:{display_name:'Teacher'}});
+    expect(chain.update).toHaveBeenCalledWith({role:'teacher',status:'active',display_name:'Teacher'});
+    expect(logAudit).toHaveBeenCalledWith(admin,actorId,'super_admin','create_teacher','user',targetId,{});
+    expect(JSON.stringify(body)).not.toContain(password);
   });
-  it('derives the resend address from the target user, never the caller',async()=>{
-    expect((await send({action:'resend',targetUserId:targetId})).status).toBe(200);
-    expect(admin.auth.resetPasswordForEmail).toHaveBeenCalledWith('teacher@example.invalid',expect.objectContaining({redirectTo:expect.stringContaining('/accept-invite')}));
-    expect(logAudit).toHaveBeenCalledWith(admin,actorId,'super_admin','resend_teacher_invite','user',targetId,{});
-    expect((await send({action:'resend',targetUserId:targetId,email:'attacker@example.invalid'})).status).toBe(400);
+  it('rejects short passwords and old invitation payloads',async()=>{
+    expect((await send({email:'teacher@example.invalid',displayName:'Teacher',password:'short'})).status).toBe(400);
+    expect((await send({action:'resend',targetUserId:targetId})).status).toBe(400);
+    expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
   });
-  it('cleans up a new account if teacher-role provisioning fails',async()=>{
-    admin.auth.admin.updateUserById.mockResolvedValue({error:{message:'private error'}});
-    const response=await send({action:'invite',email:'teacher@example.invalid',displayName:'Teacher'});
+  it('cleans up the auth user if its active profile cannot be saved',async()=>{
+    chain.single.mockResolvedValue({data:null,error:{message:'private profile error'}});
+    const response=await send({email:'teacher@example.invalid',displayName:'Teacher',password:'test-only-password-long-enough'});
     expect(response.status).toBe(500);
-    expect(await response.text()).not.toContain('private');
+    expect(await response.text()).not.toContain('private profile');
     expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith(targetId);
   });
 });

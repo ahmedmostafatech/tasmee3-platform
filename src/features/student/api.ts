@@ -6,7 +6,9 @@ import { cacheDashboard, readDashboard } from './storage';
 export const avatarEmoji: Record<string, string> = {
   bear: '🐻', cat: '🐱', fox: '🦊', lion: '🦁', panda: '🐼', rabbit: '🐰', koala: '🐨', owl: '🦉',
 };
-export const picturePalette = ['🍎', '⭐', '🚗', '🐱', '🚀', '🌞', '⚽', '🍦', '🎈'];
+export const avatarLabel: Record<string, string> = {
+  bear: 'الدب', cat: 'القطة', fox: 'الثعلب', lion: 'الأسد', panda: 'الباندا', rabbit: 'الأرنب', koala: 'الكوالا', owl: 'البومة',
+};
 export interface RosterStudent { id: string; name: string; avatar: string }
 
 export async function studentAuth<T>(classCode: string, credentials?: { studentId: string; secret: string }): Promise<T> {
@@ -17,7 +19,9 @@ export async function studentAuth<T>(classCode: string, credentials?: { studentI
     ...(credentials ? { body: JSON.stringify({ classCode, ...credentials }) } : {}),
     cache: 'no-store',
   });
-  if (!response.ok) throw new Error('Student login unavailable');
+  if (!response.ok) throw new Error(response.status === 429 ? 'استنى شوية وحاول تاني.'
+    : response.status === 401 || response.status === 400 ? 'رقم الدخول مش صحيح أو الدخول مش متاح. راجع المدرّس لو المشكلة استمرت.'
+    : 'مش قادرين نتصل بخدمة الدخول. حاول تاني بعد شوية.');
   return response.json() as Promise<T>;
 }
 

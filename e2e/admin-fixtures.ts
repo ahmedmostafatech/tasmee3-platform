@@ -37,13 +37,13 @@ export async function adminFixture(page: Page, role: Role = 'super_admin', initi
   const session = () => ({ access_token: token(), refresh_token: 'test-only-refresh', expires_in: 3600, token_type: 'bearer', user });
   const reads: Record<string, unknown>[] = [];
   const mutations: { endpoint: string; body: Record<string, unknown> }[] = [];
-  const teacher = { id: teacherId, display_name: 'معلّم تجريبي', email: 'teacher@example.invalid', status: 'pending',
+  const teacher = { id: teacherId, display_name: 'معلّم تجريبي', email: 'teacher@example.invalid', status: 'active',
     class_count: 1, last_activity: date, created_at: date };
   const classroom = { id: classId, owner_id: teacherId, owner_name: teacher.display_name, name: 'فصل القراءة', code: 'ABC234', archived: false,
     student_count: 2, assignment_count: 1, attempts_7d: 32, created_at: date };
   const student = { id: studentId, auth_user_id: studentId, class_id: classId, class_name: classroom.name, display_name: 'نور', avatar: 'cat', archived: false,
     failed_attempts: 0, locked_until: null, attempt_count: 12, last_activity: date, created_at: date };
-  const audit = [{ id: 1, actor_id: adminId, actor_role: 'super_admin', action: 'approve_teacher', target_type: 'user', target_id: teacherId, meta: {}, at: date }];
+  const audit = [{ id: 1, actor_id: adminId, actor_role: 'super_admin', action: 'create_teacher', target_type: 'user', target_id: teacherId, meta: {}, at: date }];
   let flags = [
     { key: 'join_open', enabled: true, meta: {} }, { key: 'mic_mode', enabled: true, meta: {} },
     { key: 'maintenance_banner', enabled: false, meta: { text: '' } },
@@ -86,7 +86,6 @@ export async function adminFixture(page: Page, role: Role = 'super_admin', initi
       else data = sections[String(body?.p_section)] ?? { items: [], total: 0 };
     } else if (url.pathname.endsWith('/admin_mutate') || url.pathname.startsWith('/functions/v1/admin-')) {
       mutations.push({ endpoint: url.pathname.split('/').at(-1)!, body: body ?? {} });
-      if (body?.action === 'approve') teacher.status = 'active';
       if (body?.p_action === 'save_settings') {
         const payload = body.p_payload as { flags?: typeof flags };
         if (payload.flags) flags = payload.flags;

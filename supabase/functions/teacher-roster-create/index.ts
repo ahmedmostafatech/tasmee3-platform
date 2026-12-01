@@ -4,7 +4,6 @@ import { corsHeaders, handleCors } from '../_shared/cors.ts';
 import { getAdminClient, logAudit, verifyAdmin } from '../_shared/auth.ts';
 import { studentPassword } from '../_shared/student-password.ts';
 
-const EMOJI_PALETTE = ['🍎', '⭐', '🚗', '🐱', '🚀', '🌞', '⚽', '🍦', '🎈'];
 const AVATAR_PALETTE = ['bear', 'cat', 'fox', 'lion', 'panda', 'rabbit', 'koala', 'owl'];
 
 function randomPick<T>(arr: T[]): T {
@@ -14,21 +13,22 @@ function randomPick<T>(arr: T[]): T {
   return arr[buffer[0] % arr.length];
 }
 
-function generatePicturePassword(): string[] {
-  // Pick 3 emojis from the 9-emoji grid
-  return [randomPick(EMOJI_PALETTE), randomPick(EMOJI_PALETTE), randomPick(EMOJI_PALETTE)];
+function generatePin(): string {
+  const buffer = new Uint16Array(1);
+  do { crypto.getRandomValues(buffer); } while (buffer[0] >= 60000);
+  return String(buffer[0] % 10000).padStart(4, '0');
 }
 
-const rosterSchema = z.object({
-  classId: z.string().uuid(),
-  names: z.array(z.string().trim().min(1).max(50)).min(1).max(100),
-}).strict();
+const rosterSchema = z.union([
+  z.object({ classId: z.string().uuid(), names: z.array(z.string().trim().min(1).max(50)).min(1).max(100) }).strict(),
+  z.object({ classId: z.string().uuid(), action: z.literal('reset_pin'), studentId: z.string().uuid() }).strict(),
+]);
 
 serve(async (req) => {
   const corsResponse = handleCors(req);
   if (corsResponse) return corsResponse;
   const reply = (error: string, code: string, status: number) => new Response(JSON.stringify({ error, code }), {
-    status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    status, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
   if (req.method !== 'POST') return reply('طريقة الطلب غير مدعومة', 'method_not_allowed', 405);
 
@@ -54,7 +54,7 @@ serve(async (req) => {
     if (profileError) return reply('مش قادرين نتحقق من حالة الحساب. جرّب تاني', 'profile_unavailable', 503);
     if (profile?.status !== 'active') {
       return profile?.status === 'pending'
-        ? reply('حسابك مستني موافقة مسؤول المنصة. اطلب منه تفعيل الحساب وبعدها سجّل الدخول تاني', 'staff_approval_required', 403)
+        ? reply('اطلب من مسؤول المنصة تعيين كلمة مرور لحسابك من صفحة المعلّمين، وبعدها سجّل الدخول تاني', 'staff_approval_required', 403)
         : reply('الحساب غير نشط. تواصل مع مسؤول المنصة', 'staff_inactive', 403);
     }
 
@@ -63,11 +63,11 @@ serve(async (req) => {
     if (!parseResult.success) {
       return new Response(
         JSON.stringify({ error: 'Invalid input', details: parseResult.error.errors }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
       );
     }
 
-    const { classId, names } = parseResult.data;
+    const { classId } = parseResult.data;
 
     // Verify teacher owns the class or is super_admin
     const { data: classData, error: classError } = await supabase
@@ -79,7 +79,7 @@ serve(async (req) => {
     if (classError || !classData) {
       return new Response(JSON.stringify({ error: 'Class not found' }), {
         status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
       });
     }
 
@@ -93,16 +93,35 @@ serve(async (req) => {
     const pepper = Deno.env.get('STUDENT_AUTH_PEPPER') ?? '';
     if (pepper.length < 32) return reply('دخول الطلاب لسه محتاج إعداد من مسؤول المنصة', 'student_auth_not_configured', 503);
 
+    if ('action' in parseResult.data) {
+      const { data: student, error: studentError } = await supabase.from('students')
+        .select('id,display_name,avatar,auth_user_id').eq('id', parseResult.data.studentId)
+        .eq('class_id', classId).eq('archived', false).single();
+      if (studentError || !student?.auth_user_id) return reply('الطالب غير متاح في الفصل ده', 'student_not_found', 404);
+      const loginPin = generatePin();
+      const { data: hash, error: hashError } = await supabase.rpc('hash_student_secret', { p_secret: loginPin });
+      if (hashError || !hash) throw new Error('Unable to secure student credentials');
+      await logAudit(supabase, user.id, user.app_metadata.role, 'student_pin_reset_requested', 'student', student.id, {});
+      const { error: updateError } = await supabase.from('students')
+        .update({ secret_hash: hash, failed_attempts: 0, locked_until: null })
+        .eq('id', student.id).eq('class_id', classId);
+      if (updateError) throw new Error('Unable to reset student credentials');
+      await logAudit(supabase, user.id, user.app_metadata.role, 'student_pin_reset', 'student', student.id, {});
+      return new Response(JSON.stringify({ success: true, students: [{ id: student.id, name: student.display_name,
+        avatar: student.avatar, classCode: classData.code, className: classData.name, loginPin }] }), {
+        status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+
     const createdStudents = [];
 
-    for (const name of names) {
+    for (const name of parseResult.data.names) {
       const trimmedName = name.trim();
       if (!trimmedName) continue;
 
       const studentUid = crypto.randomUUID();
-      const picturePassword = generatePicturePassword();
+      const loginPin = generatePin();
       const avatar = randomPick(AVATAR_PALETTE);
-      const secretString = picturePassword.join('');
 
       // Create student user in Supabase auth (dummy email)
       const email = `s-${studentUid}@students.invalid`;
@@ -122,7 +141,7 @@ serve(async (req) => {
 
       // Hash secret
       const { data: hashData, error: hashError } = await supabase.rpc('hash_student_secret', {
-        p_secret: secretString,
+        p_secret: loginPin,
       });
 
       if (hashError || !hashData) {
@@ -156,7 +175,7 @@ serve(async (req) => {
         avatar,
         classCode: classData.code,
         className: classData.name,
-        picturePassword, // returned ONCE for printing
+        loginPin, // returned ONCE for printing
       });
     }
 
@@ -176,18 +195,18 @@ serve(async (req) => {
         success: true,
         students: createdStudents,
       }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
     if (error instanceof Response) {
       return new Response(error.body, {
         status: error.status,
-        headers: { ...corsHeaders, ...Object.fromEntries(error.headers), 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, ...Object.fromEntries(error.headers), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
       });
     }
     return new Response(
       JSON.stringify({ error: 'Unable to create students. Please try again.' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
     );
   }
 });
