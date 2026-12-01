@@ -10,6 +10,8 @@ import { chime, playWord, speak, stopAudio } from './audio';
 import { LetterBoard } from './LetterBoard';
 import { useMicrophone } from './useMicrophone';
 import { useMicrophonePolicy } from './useMicrophonePolicy';
+import { normalizePracticeSettings } from '@/features/practice/settings';
+import { useStudentProgress } from '@/features/live/useStudentProgress';
 
 export default function PlayPage() {
   const { assignmentId } = useParams();
@@ -27,6 +29,15 @@ function PlaySession({ assignment, words, strict }: { assignment: Assignment; wo
   const [index, setIndex] = useState(0);
   const [results, setResults] = useState<Attempt[]>([]);
   const [round, setRound] = useState(0);
+  const [sessionId, setSessionId] = useState(() => crypto.randomUUID());
+  const settings = normalizePracticeSettings(assignment.lesson.practice_settings);
+  const { report } = useStudentProgress(assignment.id, sessionId);
+  const progress = useRef({ hintsUsed: 0, mistakes: 0, helpCounts: { letter_hint: 0, listen: 0, slow_listen: 0, microphone: 0 } });
+  const recordProgress = (wordId: string, wordIndex: number, status: 'answering' | 'word_complete' | 'completed', values?: { hints: number; mistakes: number }, help?: 'letter_hint' | 'listen' | 'slow_listen' | 'microphone') => {
+    if (help) progress.current.helpCounts[help]++;
+    report({ wordId, wordIndex, totalWords: words.length, completedWords: status === 'answering' ? wordIndex : wordIndex + 1,
+      status, hintsUsed: progress.current.hintsUsed + (values?.hints ?? 0), mistakes: progress.current.mistakes + (values?.mistakes ?? 0), helpCounts: { ...progress.current.helpCounts } });
+  };
   const done = index >= words.length;
   const { pending, syncError, muted } = useStudent();
   const t = studentText.ar;
@@ -38,23 +49,32 @@ function PlaySession({ assignment, words, strict }: { assignment: Assignment; wo
           aria-current={position === index ? 'step' : undefined} />)}
       </div>
       <WordRound key={`${round}:${index}`} word={words[index]} words={assignment.lesson.words} assignment={assignment} strict={strict}
-        onNext={attempt => { setResults(current => [...current, attempt]); setIndex(value => value + 1); }} />
+        onProgress={(values, help, complete) => recordProgress(words[index].id, index, complete ? 'word_complete' : 'answering', values, help)}
+        onNext={attempt => {
+          if (index + 1 === words.length) recordProgress(words[index].id, index, 'completed', attempt);
+          progress.current.hintsUsed += attempt.hints; progress.current.mistakes += attempt.mistakes;
+          setResults(current => [...current, attempt]); setIndex(value => value + 1);
+        }} />
     </> : <section className="kid-card play-result">
       <div aria-hidden="true" className="student-mascot">🦉</div>
       <h2>{t.done}</h2>
       <p className="reward-stars" aria-label={`${starsFor(results)} نجوم من 3`}>{'⭐'.repeat(starsFor(results))}{'☆'.repeat(3 - starsFor(results))}</p>
       <p role="status">{pending || syncError ? t.pending : t.saved}</p>
-      <button className="kid-button kid-quiet" disabled={muted} onClick={() => speak(t.done)}>🔊 اسمعني</button>
+      {settings.allow_audio && <button className="kid-button kid-quiet" disabled={muted} onClick={() => { void speak(t.done).catch(() => undefined); }}>🔊 اسمعني</button>}
       <div className="play-controls">
-        <button className="kid-button" onClick={() => { setResults([]); setIndex(0); setRound(value => value + 1); }}>نلعب تاني</button>
+        <button className="kid-button" onClick={() => {
+          progress.current = { hintsUsed: 0, mistakes: 0, helpCounts: { letter_hint: 0, listen: 0, slow_listen: 0, microphone: 0 } };
+          setSessionId(crypto.randomUUID()); setResults([]); setIndex(0); setRound(value => value + 1);
+        }}>نلعب تاني</button>
         <Link className="kid-button kid-quiet" to="/student">دروسي</Link>
       </div>
     </section>}
   </main>;
 }
 
-function WordRound({ word, words, assignment, strict, onNext }: {
+function WordRound({ word, words, assignment, strict, onNext, onProgress }: {
   word: Word; words: Word[]; assignment: Assignment; strict: boolean; onNext: (attempt: Attempt) => void;
+  onProgress: (values: { hints: number; mistakes: number }, help?: 'letter_hint' | 'listen' | 'slow_listen' | 'microphone', complete?: boolean) => void;
 }) {
   const { user } = useAuth();
   const { save, muted } = useStudent();
@@ -67,6 +87,8 @@ function WordRound({ word, words, assignment, strict, onNext }: {
   const [saved, setSaved] = useState<Attempt | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [audioError, setAudioError] = useState('');
+  const settings = normalizePracticeSettings(assignment.lesson.practice_settings);
   const [wiggle, setWiggle] = useState(0);
   const [options] = useState(() => {
     const visual = (item: Word) => item.image_path || item.emoji;
@@ -83,6 +105,18 @@ function WordRound({ word, words, assignment, strict, onNext }: {
   const input = useRef<HTMLInputElement>(null);
   const muteRef = useRef(muted);
   muteRef.current = muted;
+  const progressRef = useRef(onProgress);
+  progressRef.current = onProgress;
+  const valuesRef = useRef({ hints, mistakes });
+  valuesRef.current = { hints, mistakes };
+  const play = (slow = false, automatic = false) => {
+    if (muted || !settings.allow_audio || (slow && !settings.allow_slow_audio)) return;
+    setAudioError('');
+    if (!automatic) progressRef.current(valuesRef.current, slow ? 'slow_listen' : 'listen', !!saved);
+    void playWord(word.text, word.lang, mediaUrl(word.audio_path), slow).catch(error => {
+      if (active.current) setAudioError(error instanceof Error ? error.message : 'تعذّر تشغيل الصوت. اضغط اسمع الكلمة للمحاولة مرة أخرى.');
+    });
+  };
   const t = studentText.ar;
   const target = normalizeAnswer(word.text, word.lang, strict);
   const letters = answerLetters(word.text, word.lang, strict);
@@ -91,12 +125,17 @@ function WordRound({ word, words, assignment, strict, onNext }: {
 
   useEffect(() => {
     active.current = true;
-    if (!muteRef.current) playWord(word.text, word.lang, mediaUrl(word.audio_path), true);
+    progressRef.current({ hints: 0, mistakes: 0 });
+    if (!muteRef.current && settings.allow_audio && settings.auto_play_audio) {
+      void playWord(word.text, word.lang, mediaUrl(word.audio_path), settings.allow_slow_audio).catch(error => {
+        if (active.current) setAudioError(error instanceof Error ? error.message : 'اضغط اسمع الكلمة لتشغيل الصوت.');
+      });
+    }
     return () => { active.current = false; stopAudio(); };
-  }, [word.id, word.text, word.lang, word.audio_path]);
+  }, [word.id, word.text, word.lang, word.audio_path, settings.allow_audio, settings.auto_play_audio, settings.allow_slow_audio]);
 
   const celebrate = async () => {
-    if (!muted) chime();
+    if (!muted && settings.allow_audio) chime();
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const { default: confetti } = await import('canvas-confetti');
       if (active.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -118,6 +157,7 @@ function WordRound({ word, words, assignment, strict, onNext }: {
       await save(attempt);
       if (!active.current) return;
       setSaved(attempt);
+      progressRef.current({ hints: attempt.hints, mistakes: attempt.mistakes }, undefined, true);
       setMessage(attempt.correct ? t.correct : 'شاطر إنك حاولت! نشوف الكلمة سوا');
       if (attempt.correct) void celebrate().catch(() => undefined);
     } catch { if (active.current) setSaveError(true); }
@@ -128,6 +168,7 @@ function WordRound({ word, words, assignment, strict, onNext }: {
     if (busy.current || saved || pendingAttempt.current) return;
     const answer = value.normalize('NFC').slice(0, 160);
     if (assignment.mode !== 'exam' && !target.startsWith(normalizeAnswer(answer, word.lang, strict))) {
+      progressRef.current({ hints, mistakes: mistakes + 1 });
       setMistakes(count => count + 1); setMessage(t.gentle); setWiggle(count => count + 1); return;
     }
     setTyped(answer); setMessage('');
@@ -135,34 +176,38 @@ function WordRound({ word, words, assignment, strict, onNext }: {
     if (assignment.mode !== 'exam' && normalizeAnswer(answer, word.lang, strict) === target) void finish(answer, true);
   };
   const microphoneEnabled = useMicrophonePolicy();
-  const microphone = useMicrophone(word.lang, acceptInput, microphoneEnabled);
+  const microphone = useMicrophone(word.lang, acceptInput, microphoneEnabled && settings.allow_microphone);
   const deleteLetter = () => {
     const parts = answerLetters(typed, word.lang, strict);
     setTyped(parts.slice(0, -1).join(''));
     setUsed(current => current.slice(0, -1));
   };
   const hint = () => {
-    if (busy.current || saved || pendingAttempt.current) return;
+    if (busy.current || saved || pendingAttempt.current || !settings.allow_hints || (settings.hint_limit > 0 && hints >= settings.hint_limit)) return;
     const nextHints = hints + 1;
     setHints(nextHints);
+    progressRef.current({ hints: nextHints, mistakes }, 'letter_hint');
     const count = Math.min(letters.length, answerLetters(typed, word.lang, strict).length + 1);
     const next = letters.slice(0, count).join('');
     setTyped(next); setUsed([]); setMessage(`بداية الكلمة: ${next}`);
     if (normalizeAnswer(next, word.lang, strict) === target) void finish(next, true, mistakes, nextHints);
-    if (!muted) speak(`بداية الكلمة ${next}`);
+    if (!muted && settings.allow_audio) void speak(`بداية الكلمة ${next}`).catch(error => {
+      if (active.current) setAudioError(error instanceof Error ? error.message : 'تعذّر تشغيل الصوت.');
+    });
   };
   const checkExam = () => {
     const correct = normalizeAnswer(typed, word.lang, strict) === target;
     if (correct) { void finish(typed, true); return; }
     const nextMistakes = mistakes + 1;
+    progressRef.current({ hints, mistakes: nextMistakes });
     setMistakes(nextMistakes); setTries(count => count + 1); setUsed([]);
-    if (tries >= 1) { void finish(typed, false, nextMistakes); }
+    if (tries + 1 >= settings.exam_attempts) { void finish(typed, false, nextMistakes); }
     else { setTyped(''); setMessage(t.gentle); setWiggle(count => count + 1); input.current?.focus(); }
   };
   const choose = (option: Word) => {
     if (busy.current || saved || pendingAttempt.current) return;
     if (option.id === word.id) { setTyped(word.text); void finish(word.text, true); }
-    else { setMistakes(count => count + 1); setMessage(t.gentle); setWiggle(count => count + 1); }
+    else { progressRef.current({ hints, mistakes: mistakes + 1 }); setMistakes(count => count + 1); setMessage(t.gentle); setWiggle(count => count + 1); }
   };
   const disabled = saving || !!saved || !!pendingAttempt.current;
   const image = mediaUrl(word.image_path);
@@ -170,13 +215,19 @@ function WordRound({ word, words, assignment, strict, onNext }: {
     <div className="play-prompt">
       {!(isPick && assignment.mode === 'pick_picture') && (image
         ? <img src={image} className="play-image" alt="صورة الكلمة" />
-        : <div className="play-emoji" aria-hidden="true">{word.emoji || '🦉'}</div>)}
-      {word.hint && <p>{word.hint}</p>}
+        : word.emoji ? <div className="play-emoji" aria-hidden="true">{word.emoji}</div> : null)}
+      {settings.show_word_hint && word.hint && <p>{word.hint}</p>}
       <div className="play-controls">
-        <button className="kid-button" disabled={muted} onClick={() => playWord(word.text, word.lang, mediaUrl(word.audio_path))}>🔊 {t.listen}</button>
-        <button className="kid-button kid-quiet" disabled={muted} onClick={() => playWord(word.text, word.lang, mediaUrl(word.audio_path), true)}>🐢 {t.slow}</button>
-        <button className="kid-button kid-quiet" disabled={muted} onClick={() => speak(isPick ? 'اسمع الكلمة واختار الإجابة' : 'اسمع الكلمة واكتبها بالحروف')}>🔊 التعليمات</button>
+        {settings.allow_audio && <button className="kid-button" disabled={muted} onClick={() => play()}>🔊 {t.listen}</button>}
+        {settings.allow_audio && settings.allow_slow_audio && <button className="kid-button kid-quiet" disabled={muted} onClick={() => play(true)}>🐢 {t.slow}</button>}
+        {settings.allow_audio && <button className="kid-button kid-quiet" disabled={muted} onClick={() => {
+          progressRef.current(valuesRef.current, 'listen', !!saved);
+          void speak(isPick ? 'اسمع الكلمة واختار الإجابة' : 'اسمع الكلمة واكتبها بالحروف').catch(error => {
+            if (active.current) setAudioError(error instanceof Error ? error.message : 'تعذّر تشغيل الصوت.');
+          });
+        }}>🔊 التعليمات</button>}
       </div>
+      {settings.allow_audio && audioError && <p role="status" className="gentle-message">{audioError}</p>}
       {!isPick && <label className="w-full flex flex-col items-center gap-2">
         اكتب الكلمة
         <input ref={input} className={`play-answer ${wiggle ? 'kid-wiggle' : ''}`} aria-label="إجابتك"
@@ -189,13 +240,18 @@ function WordRound({ word, words, assignment, strict, onNext }: {
       key={option.id} disabled={disabled} onClick={() => choose(option)}>
       {assignment.mode === 'pick_word' ? <span lang={option.lang} dir={option.lang === 'ar' ? 'rtl' : 'ltr'}>{option.text}</span>
         : mediaUrl(option.image_path) ? <img src={mediaUrl(option.image_path)} alt={option.hint || 'اختيار صورة'} /> : <span className="text-5xl">{option.emoji}</span>}
-    </button>)}</div> : <LetterBoard word={word} style={assignment.input_style} strict={strict} used={used}
+    </button>)}</div> : <LetterBoard word={word} style={assignment.input_style} letterMode={assignment.lesson.practice_settings?.letter_mode}
+      customLetters={settings.custom_letters} strict={strict} used={used}
       disabled={disabled} onLetter={(letter, tile) => acceptInput(typed + letter, tile)} onDelete={deleteLetter} />}
     <div className="play-controls">
-      {!isPick && <button className="kid-button kid-quiet" disabled={disabled} onClick={hint}>💡 {t.hint}</button>}
+      {!isPick && settings.allow_hints && <button className="kid-button kid-quiet"
+        disabled={disabled || (settings.hint_limit > 0 && hints >= settings.hint_limit)} onClick={hint}>💡 {t.hint}</button>}
       {!isPick && microphone.supported && <button className="kid-button kid-quiet" disabled={disabled}
-        onClick={microphone.listening ? microphone.stop : microphone.start}>🎤 {microphone.listening ? 'وقّف الميكروفون' : 'جرّب تقولها'}</button>}
-      {!isPick && !microphone.supported && <p className="text-base">الكتابة جاهزة، حتى لو الميكروفون مش متاح</p>}
+        onClick={() => {
+          if (microphone.listening) microphone.stop();
+          else { progressRef.current(valuesRef.current, 'microphone'); microphone.start(); }
+        }}>🎤 {microphone.listening ? 'وقّف الميكروفون' : 'جرّب تقولها'}</button>}
+      {!isPick && settings.allow_microphone && !microphone.supported && <p className="text-base">الكتابة جاهزة، حتى لو الميكروفون مش متاح</p>}
       {!isPick && assignment.mode === 'exam' && <button className="kid-button" disabled={disabled || !typed} onClick={checkExam}>خلصت الكلمة</button>}
     </div>
     {message && <p role="status" className="gentle-message text-center">{message}</p>}

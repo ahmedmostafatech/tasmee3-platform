@@ -21,6 +21,7 @@ export function StudentLoginPage() {
   const [student, setStudent] = useState<RosterStudent | null>(null);
   const [secret, setSecret] = useState('');
   const [error, setError] = useState('');
+  const [audioError, setAudioError] = useState('');
   const [loadingRoster, setLoadingRoster] = useState(false);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -75,9 +76,13 @@ export function StudentLoginPage() {
   return <main className="student-login">
     <Link className="kid-button kid-quiet" to="/">الرئيسية</Link>
     <h1>{instruction}</h1>
-    <button className="kid-button kid-quiet" aria-label="اسمع التعليمات" onClick={() => speak(instruction)}>
+    <button className="kid-button kid-quiet" aria-label="اسمع التعليمات" onClick={() => {
+      setAudioError('');
+      void speak(instruction).catch(reason => setAudioError(reason instanceof Error ? reason.message : 'تعذر تشغيل الصوت.'));
+    }}>
       <Volume2 aria-hidden="true" /> اسمع التعليمات
     </button>
+    {audioError && <p role="status" className="gentle-message">{audioError}</p>}
 
     {!validClassCode.test(classCode) ? <div className="kid-card">
       <p>{t.openClassHelp}</p>

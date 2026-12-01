@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { env } from '@/lib/env';
 import type { Attempt, StudentDashboard, Assignment, SavedAttempt } from './types';
 import { cacheDashboard, readDashboard } from './storage';
+export { mediaUrl } from '@/features/practice/media';
 
 export const avatarEmoji: Record<string, string> = {
   bear: '🐻', cat: '🐱', fox: '🦊', lion: '🦁', panda: '🐼', rabbit: '🐰', koala: '🐨', owl: '🦉',
@@ -32,7 +33,7 @@ export async function getDashboard(userId: string): Promise<StudentDashboard> {
       .select('id,auth_user_id,class_id,display_name,avatar').eq('auth_user_id', userId).eq('archived', false).single();
     if (error) throw error;
     const [assignments, attempts, mastery, settings] = await Promise.all([
-      supabase.from('assignments').select('id,mode,input_style,lesson:lessons(title,words(id,text,lang,hint,emoji,image_path,audio_path,pos))')
+      supabase.from('assignments').select('id,mode,input_style,lesson:lessons(title,practice_settings,words(id,text,lang,hint,emoji,image_path,audio_path,pos,archived))')
         .eq('class_id', student.class_id).eq('active', true).order('created_at'),
       supabase.from('attempts').select('assignment_id,word_id,correct,mistakes,hints,created_at')
         .eq('student_id', student.id).order('created_at', { ascending: false }).limit(2000),
@@ -44,7 +45,7 @@ export async function getDashboard(userId: string): Promise<StudentDashboard> {
     const dashboard: StudentDashboard = {
       student,
       assignments: (assignments.data as unknown as Assignment[]).filter(item => item.lesson).map(item => ({
-        ...item, lesson: { ...item.lesson, words: item.lesson.words.sort((a, b) => a.pos - b.pos) },
+        ...item, lesson: { ...item.lesson, words: item.lesson.words.filter(word => !word.archived).sort((a, b) => a.pos - b.pos) },
       })),
       attempts: attempts.data as SavedAttempt[],
       dueWordIds: (mastery.data ?? []).map(item => item.word_id),
@@ -71,9 +72,4 @@ export async function sendAttempt(attempt: Attempt): Promise<void> {
     p_hints: attempt.hints, p_ms: attempt.ms, p_client_attempt_id: attempt.id,
   });
   if (error) throw error;
-}
-
-export function mediaUrl(path: string | null): string | undefined {
-  if (!path || !supabase || path.includes('..') || /^\w+:/.test(path)) return undefined;
-  return supabase.storage.from('word-media').getPublicUrl(path).data.publicUrl;
 }

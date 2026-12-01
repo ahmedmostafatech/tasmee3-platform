@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { Card, Button, Skeleton, EmptyState, Badge, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, toast } from '@/components/ui';
 import { Plus, BookOpen, Copy } from 'lucide-react';
 import { LessonItem, ClassItem } from '../types';
+import { normalizePracticeSettings } from '@/features/practice/settings';
 
 export const LessonsListPage: React.FC = () => {
   const [lessons, setLessons] = useState<LessonItem[]>([]);
@@ -53,39 +54,25 @@ export const LessonsListPage: React.FC = () => {
       if (!user) throw new Error('يرجى تسجيل الدخول');
 
       // Fetch template words
-      const { data: wordsData } = await supabase
+      const { data: wordsData, error: wordsError } = await supabase
         .from('words')
         .select('*')
-        .eq('lesson_id', template.id);
+        .eq('lesson_id', template.id).eq('archived', false).order('pos');
+      if (wordsError) throw wordsError;
 
       // Create new lesson for current teacher
-      const { data: newLesson, error: lessonError } = await supabase
-        .from('lessons')
-        .insert({
-          title: `${template.title} (نسخة)`,
-          description: template.description,
-          owner_id: user.id,
-          is_template: false,
-        })
-        .select()
-        .single();
+      const { error: lessonError } = await supabase.rpc('save_lesson', {
+        p_lesson_id: null,
+        p_title: `${template.title.slice(0, 92)} (نسخة)`,
+        p_description: template.description || '',
+        p_settings: normalizePracticeSettings(template.practice_settings),
+        p_words: (wordsData ?? []).map(word => ({
+          text: word.text, lang: word.lang, hint: word.hint, emoji: word.emoji,
+          image_path: word.image_path, audio_path: word.audio_path, pos: word.pos,
+        })),
+      });
 
       if (lessonError) throw lessonError;
-
-      // Copy words if any
-      if (wordsData && wordsData.length > 0) {
-        const wordsToInsert = wordsData.map((w) => ({
-          lesson_id: newLesson.id,
-          text: w.text,
-          lang: w.lang,
-          hint: w.hint,
-          emoji: w.emoji,
-          image_path: w.image_path,
-          audio_path: w.audio_path,
-          pos: w.pos,
-        }));
-        await supabase.from('words').insert(wordsToInsert);
-      }
 
       toast.success('تم نسخ القالب إلى دروسك بنجاح!');
       loadData();
@@ -277,7 +264,7 @@ export const LessonsListPage: React.FC = () => {
                   onChange={(e) => setAssignMode(e.target.value as 'guided' | 'exam')}
                 >
                   <option value="guided">تعليمي موجه (Guided - تصحيح فوري بعد كل حرف)</option>
-                  <option value="exam">اختبار وتقييم (Exam - التحقق في النهاية مع محاولتين)</option>
+                  <option value="exam">اختبار وتقييم (عدد المحاولات من إعدادات الدرس)</option>
                 </select>
               </div>
 
@@ -293,6 +280,7 @@ export const LessonsListPage: React.FC = () => {
                 </select>
               </div>
 
+              <p className="text-xs text-slate-500">الحروف والمساعدات والنطق تتبع إعدادات الدرس. تقدري تعدليها من صفحة تعديل الدرس.</p>
               <div className="flex justify-end gap-2 pt-4">
                 <Button
                   theme="staff"

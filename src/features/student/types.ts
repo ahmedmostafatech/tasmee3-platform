@@ -1,3 +1,5 @@
+import type { PracticeSettings } from '@/features/practice/settings';
+
 export type PlayMode = 'guided' | 'exam' | 'pick_word' | 'pick_picture';
 export interface Student {
   id: string;
@@ -15,12 +17,13 @@ export interface Word {
   image_path: string | null;
   audio_path: string | null;
   pos: number;
+  archived?: boolean;
 }
 export interface Assignment {
   id: string;
   mode: PlayMode;
   input_style: 'tiles' | 'keyboard';
-  lesson: { title: string; words: Word[] };
+  lesson: { title: string; words: Word[]; practice_settings?: Partial<PracticeSettings> };
 }
 export interface Attempt {
   id: string;

@@ -1,3 +1,5 @@
+import type { PracticeSettings } from '@/features/practice/settings';
+
 export interface ClassItem {
   id: string;
   owner_id: string;
@@ -39,6 +41,7 @@ export interface LessonItem {
   owner_id: string;
   title: string;
   description: string;
+  practice_settings?: Partial<PracticeSettings>;
   is_template: boolean;
   template_published: boolean;
   created_at: string;

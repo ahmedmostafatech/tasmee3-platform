@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { PracticeSettings } from '../src/features/practice/settings';
 
 const userId = '11111111-1111-4111-8111-111111111111';
 const studentId = '22222222-2222-4222-8222-222222222222';
@@ -9,11 +10,14 @@ const user = { id: userId, aud: 'authenticated', role: 'authenticated', app_meta
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: userId, role: 'authenticated', app_metadata: { role: 'student' }, exp: Math.floor(Date.now() / 1000) + 3600 })}.test-signature`;
 
-async function fixture(page: Page, mode = 'guided', inputStyle = 'keyboard', lang: 'ar' | 'en' = 'en') {
+async function fixture(page: Page, mode = 'guided', inputStyle = 'keyboard', lang: 'ar' | 'en' = 'en', practiceSettings?: Partial<PracticeSettings>) {
   const delivered: Record<string, unknown>[] = [];
+  const progressReports: Record<string, unknown>[] = [];
   const words = [{ id: wordId, text: lang === 'ar' ? 'أسد' : 'cat', lang, emoji: '🦁', hint: '', image_path: null, audio_path: null, pos: 0 }];
   if (mode.startsWith('pick_')) words.push({ ...words[0], id: '55555555-5555-4555-8555-555555555555', text: lang === 'ar' ? 'قطة' : 'dog', emoji: '🐶', pos: 1 });
-  const assignments = [{ id: assignmentId, mode, input_style: inputStyle, lesson: { title: 'حيوانات جميلة', words } }];
+  const assignments = [{ id: assignmentId, mode, input_style: inputStyle, lesson: { title: 'حيوانات جميلة', words,
+    ...(practiceSettings ? { practice_settings: practiceSettings } : {}),
+  } }];
   await page.route('https://student-test.supabase.co/**', async route => {
     const url = new URL(route.request().url());
     let body: unknown = [];
@@ -28,22 +32,26 @@ async function fixture(page: Page, mode = 'guided', inputStyle = 'keyboard', lan
     else if (url.pathname.endsWith('/student_settings')) body = [{ strict_arabic: false }];
     else if (url.pathname.endsWith('/submit_attempt')) {
       delivered.push(route.request().postDataJSON()); body = delivered.length;
+    } else if (url.pathname.endsWith('/report_practice_progress')) {
+      if (route.request().method() === 'POST') progressReports.push(route.request().postDataJSON());
+      body = null;
     }
     await route.fulfill({ status: 200, contentType: 'application/json',
       headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS' },
       body: JSON.stringify(body) });
   });
-  return { delivered, words };
+  return { delivered, words, progressReports };
 }
 
-async function login(page: Page) {
+async function login(page: Page, audioEnabled = true) {
   await page.goto('/student/login?classCode=ABC234');
   await page.getByRole('button', { name: /نور/ }).click();
   await page.getByLabel('اكتب رقم الدخول الموجود على بطاقتك', { exact: true }).fill('1234');
   await page.getByRole('button', { name: 'دخول', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'أهلًا يا نور!' })).toBeVisible();
   await page.getByRole('link', { name: /حيوانات جميلة/ }).click();
-  await expect(page.getByRole('button', { name: '🔊 اسمع الكلمة', exact: true })).toBeVisible();
+  await expect(page.getByLabel('إجابتك', { exact: true }).or(page.locator('.pick-grid'))).toBeVisible();
+  if (audioEnabled) await expect(page.getByRole('button', { name: '🔊 اسمع الكلمة', exact: true })).toBeVisible();
 }
 
 test('a fresh student without a class link is guided to their teacher', async ({page}) => {
@@ -100,6 +108,69 @@ test('exam allows two tries and records the incorrect answer before showing the 
   await page.getByRole('button', { name: /الكلمة اللي بعدها/ }).click();
   await expect.poll(() => delivered.length).toBe(1);
   expect(delivered[0]).toMatchObject({ p_correct: false, p_typed: 'bat', p_mistakes: 2 });
+});
+
+test('an explicit full alphabet setting overrides an assignment using tiles', async ({ page }) => {
+  await fixture(page, 'guided', 'tiles', 'en', { letter_mode: 'all', auto_play_audio: false });
+  await login(page);
+  await expect(page.getByRole('button', { name: /^حرف / })).toHaveCount(26);
+  await expect(page.getByRole('button', { name: 'حرف z', exact: true })).toBeVisible();
+});
+
+test('disabled lesson help hides audio, slow playback, hints and microphone controls', async ({ page }) => {
+  await fixture(page, 'guided', 'keyboard', 'en', {
+    allow_audio: false, allow_slow_audio: false, auto_play_audio: false,
+    allow_hints: false, allow_microphone: false, show_word_hint: false,
+  });
+  await login(page, false);
+  await expect(page.getByRole('button', { name: '🔊 اسمع الكلمة', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '🐢 اسمع بالراحة', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '🔊 التعليمات', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '💡 ساعدني', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /جرّب تقولها/ })).toHaveCount(0);
+  await page.getByLabel('إجابتك', { exact: true }).fill('cat');
+  await expect(page.getByRole('button', { name: /الكلمة اللي بعدها/ })).toBeVisible();
+});
+
+for (const letterMode of ['word', 'custom'] as const) test(`${letterMode} letter mode provides only its requested tiles`, async ({ page }) => {
+  await fixture(page, 'guided', 'keyboard', 'en', { letter_mode: letterMode, custom_letters: 'xz', auto_play_audio: false });
+  await login(page);
+  await expect(page.getByRole('button', { name: /^حرف / })).toHaveCount(letterMode === 'word' ? 3 : 5);
+  await expect(page.getByRole('button', { name: 'حرف q', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'حرف x', exact: true })).toHaveCount(letterMode === 'word' ? 0 : 1);
+  for (const letter of ['c', 'a', 't']) await page.getByRole('button', { name: `حرف ${letter}`, exact: true }).click();
+  await expect(page.getByRole('button', { name: /الكلمة اللي بعدها/ })).toBeVisible();
+});
+
+test('lesson hint limit and exam attempt count are enforced', async ({ page }) => {
+  const { delivered } = await fixture(page, 'exam', 'keyboard', 'en', { hint_limit: 1, exam_attempts: 1, auto_play_audio: false });
+  await login(page);
+  const hint = page.getByRole('button', { name: '💡 ساعدني', exact: true });
+  await hint.click();
+  await expect(hint).toBeDisabled();
+  await page.getByLabel('إجابتك', { exact: true }).fill('dog');
+  await page.getByRole('button', { name: 'خلصت الكلمة', exact: true }).click();
+  await expect(page.getByRole('button', { name: /الكلمة اللي بعدها/ })).toBeVisible();
+  await expect.poll(() => delivered.length).toBe(1);
+  expect(delivered[0]).toMatchObject({ p_correct: false, p_typed: 'dog', p_mistakes: 1, p_hints: 1 });
+});
+
+test('live progress reports assistance counts and preserves saved word completion through replay', async ({ page }) => {
+  const { progressReports } = await fixture(page, 'guided', 'keyboard', 'en', { auto_play_audio: false });
+  await login(page);
+  await expect.poll(() => progressReports.length).toBeGreaterThan(0);
+  expect(progressReports[0]).toMatchObject({ p_word_id: wordId, p_status: 'answering', p_completed_words: 0 });
+  await page.getByRole('button', { name: '🔊 اسمع الكلمة', exact: true }).click();
+  await page.getByRole('button', { name: '🐢 اسمع بالراحة', exact: true }).click();
+  await page.getByRole('button', { name: '💡 ساعدني', exact: true }).click();
+  await page.getByLabel('إجابتك', { exact: true }).fill('cat');
+  await expect(page.getByRole('button', { name: /الكلمة اللي بعدها/ })).toBeVisible();
+  await page.getByRole('button', { name: '🔊 اسمع الكلمة', exact: true }).click();
+  await expect.poll(() => progressReports.at(-1)).toMatchObject({ p_status: 'word_complete', p_completed_words: 1,
+    p_hints_used: 1, p_help_counts: { letter_hint: 1, listen: 2, slow_listen: 1, microphone: 0 } });
+  await page.getByRole('button', { name: /الكلمة اللي بعدها/ }).click();
+  await expect.poll(() => progressReports.at(-1)).toMatchObject({ p_status: 'completed', p_completed_words: 1,
+    p_hints_used: 1, p_help_counts: { letter_hint: 1, listen: 2, slow_listen: 1, microphone: 0 } });
 });
 
 for (const mode of ['pick_word', 'pick_picture']) test(`${mode} records a correct selection`, async ({ page }) => {

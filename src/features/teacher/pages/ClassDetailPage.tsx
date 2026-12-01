@@ -6,6 +6,7 @@ import { UserPlus, Copy, Printer, Trash2 } from 'lucide-react';
 import { ClassItem, StudentItem } from '../types';
 import { ClassResultsPanel } from '@/features/results/TeacherResultsPage';
 import { provisionStudents, type StudentLoginCard } from '../rosterApi';
+import { ClassroomLivePanel } from '@/features/live/ClassroomLivePanel';
 
 export const ClassDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -282,6 +283,7 @@ export const ClassDetailPage: React.FC = () => {
             قائمة الطلاب ({students.length})
           </TabsTrigger>
           <TabsTrigger theme="staff" value="results">النتائج</TabsTrigger>
+          <TabsTrigger theme="staff" value="live">متابعة مباشرة</TabsTrigger>
         </TabsList>
 
         <TabsContent value="students" className="mt-4">
@@ -346,6 +348,7 @@ export const ClassDetailPage: React.FC = () => {
           </div>
         </TabsContent>
         <TabsContent value="results" className="mt-4"><ClassResultsPanel classId={classData.id} /></TabsContent>
+        <TabsContent value="live" className="mt-4"><ClassroomLivePanel classId={classData.id} /></TabsContent>
       </Tabs>
 
       {/* Printable Cards Modal */}
